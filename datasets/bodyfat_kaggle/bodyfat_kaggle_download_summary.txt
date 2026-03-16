@@ -1,0 +1,10 @@
+kaggle_dataset=fedesoriano/body-fat-prediction-dataset
+image_file_count=0
+csv_file_count=1
+xlsx_file_count=0
+json_file_count=0
+parquet_file_count=0
+txt_file_count=0
+
+[csv_files]
+bodyfat.csv
