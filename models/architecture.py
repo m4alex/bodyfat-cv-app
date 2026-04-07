@@ -61,8 +61,15 @@ class MBConv(nn.Module):
             hidden_ch = in_ch
 
         layers.extend([
-            nn.Conv2d(hidden_ch, hidden_ch, kernel_size=kernel_size, stride=stride, padding=kernel_size // 2,
-                      groups=hidden_ch, bias=False),
+            nn.Conv2d(
+                hidden_ch,
+                hidden_ch,
+                kernel_size=kernel_size,
+                stride=stride,
+                padding=kernel_size // 2,
+                groups=hidden_ch,
+                bias=False,
+            ),
             nn.BatchNorm2d(hidden_ch),
             nn.ReLU6(inplace=True),
         ])
@@ -74,7 +81,6 @@ class MBConv(nn.Module):
             nn.Conv2d(hidden_ch, out_ch, kernel_size=1, bias=False),
             nn.BatchNorm2d(out_ch),
         ])
-
         self.block = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -122,8 +128,29 @@ class SharedEncoder(nn.Module):
         return x
 
 
+class BFImageOnlyModel(nn.Module):
+    def __init__(self, in_channels: int = 2):
+        super().__init__()
+        self.encoder = SharedEncoder(in_channels=in_channels)
+        self.head = nn.Sequential(
+            nn.Linear(256, 128),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.15),
+            nn.Linear(128, 32),
+            nn.ReLU(inplace=True),
+            nn.Linear(32, 1),
+        )
+
+    def forward(self, front: torch.Tensor, side: torch.Tensor, meta: torch.Tensor | None = None) -> torch.Tensor:
+        del meta
+        front_embed = self.encoder(front)
+        side_embed = self.encoder(side)
+        fused = torch.cat([front_embed, side_embed], dim=1)
+        return self.head(fused).squeeze(1)
+
+
 class BFRegressionModel(nn.Module):
-    def __init__(self, in_channels: int = 2, meta_features: int = 4):
+    def __init__(self, in_channels: int = 2, meta_features: int = 5):
         super().__init__()
         self.encoder = SharedEncoder(in_channels=in_channels)
         self.meta_encoder = nn.Sequential(
@@ -147,11 +174,107 @@ class BFRegressionModel(nn.Module):
         side_embed = self.encoder(side)
         fused = torch.cat([front_embed, side_embed], dim=1)
         if meta is None:
-            meta = torch.zeros(front.size(0), 4, device=front.device, dtype=front.dtype)
+            meta = torch.zeros(front.size(0), 5, device=front.device, dtype=front.dtype)
         meta_embed = self.meta_encoder(meta)
         fused = torch.cat([fused, meta_embed], dim=1)
-        out = self.head(fused)
-        return out.squeeze(1)
+        return self.head(fused).squeeze(1)
+
+
+class BFMetaOnlyMLP(nn.Module):
+    def __init__(self, meta_features: int = 5):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(meta_features, 64),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.1),
+            nn.Linear(64, 32),
+            nn.ReLU(inplace=True),
+            nn.Linear(32, 1),
+        )
+
+    def forward(self, front: torch.Tensor, side: torch.Tensor, meta: torch.Tensor | None = None) -> torch.Tensor:
+        del front, side
+        if meta is None:
+            raise ValueError("Metadata-only model requires meta tensor.")
+        return self.net(meta).squeeze(1)
+
+
+class MeasurementRegressionModel(nn.Module):
+    def __init__(self, in_channels: int = 2, num_targets: int = 8, meta_features: int = 5):
+        super().__init__()
+        self.encoder = SharedEncoder(in_channels=in_channels)
+        self.meta_encoder = nn.Sequential(
+            nn.Linear(meta_features, 32),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.05),
+            nn.Linear(32, 32),
+            nn.ReLU(inplace=True),
+        )
+        self.head = nn.Sequential(
+            nn.Linear(256 + 32, 128),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.15),
+            nn.Linear(128, 64),
+            nn.ReLU(inplace=True),
+            nn.Linear(64, num_targets),
+        )
+
+    def forward(self, front: torch.Tensor, side: torch.Tensor, meta: torch.Tensor | None = None) -> torch.Tensor:
+        front_embed = self.encoder(front)
+        side_embed = self.encoder(side)
+        fused = torch.cat([front_embed, side_embed], dim=1)
+
+        if meta is None:
+            meta = torch.zeros(front.size(0), 5, device=front.device, dtype=front.dtype)
+
+        meta_embed = self.meta_encoder(meta)
+        fused = torch.cat([fused, meta_embed], dim=1)
+        return self.head(fused)
+
+class BFMeasurementMLP(nn.Module):
+    def __init__(self, in_features: int, min_bf: float = 2.0, max_bf: float = 65.0):
+        super().__init__()
+        self.min_bf = float(min_bf)
+        self.max_bf = float(max_bf)
+
+        self.backbone = nn.Sequential(
+            nn.Linear(in_features, 128),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.10),
+            nn.Linear(128, 64),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.05),
+            nn.Linear(64, 32),
+            nn.ReLU(inplace=True),
+        )
+        self.out = nn.Linear(32, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        raw = self.out(self.backbone(x)).squeeze(1)
+        return self.min_bf + (self.max_bf - self.min_bf) * torch.sigmoid(raw)
+
+
+MODEL_FACTORY = {
+    "image_only": BFImageOnlyModel,
+    "image_meta": BFRegressionModel,
+    "meta_only_torch": BFMetaOnlyMLP,
+    "measurement": MeasurementRegressionModel,
+    "stage2_tabular": BFMeasurementMLP,
+}
+
+
+def build_model(model_kind: str, in_channels: int = 2, meta_features: int = 5) -> nn.Module:
+    if model_kind == "image_only":
+        return BFImageOnlyModel(in_channels=in_channels)
+    if model_kind == "image_meta":
+        return BFRegressionModel(in_channels=in_channels, meta_features=meta_features)
+    if model_kind == "meta_only_torch":
+        return BFMetaOnlyMLP(meta_features=meta_features)
+    if model_kind == "measurement":
+        raise ValueError("Use MeasurementRegressionModel directly because num_targets must be specified.")
+    if model_kind == "stage2_tabular":
+        raise ValueError("Use BFMeasurementMLP directly because in_features must be specified.")
+    raise ValueError(f"Unknown model_kind: {model_kind}")
 
 
 def count_parameters(model: nn.Module) -> int:

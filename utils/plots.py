@@ -166,3 +166,28 @@ def plot_sample_inputs(dataloader, out_dir: str | Path, max_items: int = 4) -> P
     plt.savefig(path, dpi=160)
     plt.close(fig)
     return path
+
+
+def plot_per_source_metrics(per_source_metrics: Dict[str, Dict[str, float]], out_dir: str | Path) -> Path:
+    out_dir = ensure_dir(out_dir)
+    if not per_source_metrics:
+        raise ValueError("per_source_metrics is empty")
+    df = pd.DataFrame(per_source_metrics).T
+    cols = [c for c in ["mae", "rmse", "corr"] if c in df.columns]
+    plt.figure(figsize=(9, 5))
+    x = np.arange(len(df.index))
+    width = 0.22 if len(cols) > 1 else 0.5
+    offsets = np.linspace(-width, width, num=len(cols)) if cols else [0.0]
+    for off, col in zip(offsets, cols):
+        plt.bar(x + off, df[col].values, width=width, label=col)
+    plt.xticks(x, df.index, rotation=20, ha="right")
+    plt.ylabel("Metric Value")
+    plt.title("Per-source Test Metrics")
+    if cols:
+        plt.legend()
+    plt.grid(True, axis="y", alpha=0.3)
+    path = out_dir / "per_source_metrics.png"
+    plt.tight_layout()
+    plt.savefig(path, dpi=160)
+    plt.close()
+    return path
