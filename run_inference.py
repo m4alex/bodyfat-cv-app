@@ -11,6 +11,7 @@ from data.preprocess import preprocess_single_image
 from data.stage2_tabular import (
     STAGE2_FEATURE_NAMES,
     TabularPreprocessor,
+    apply_hard_truth_height_weight,
     build_stage2_feature_dict,
     sanitize_stage2_measurements,
 )
@@ -62,6 +63,11 @@ def run_two_stage(args, device) -> None:
         for i, name in enumerate(measurement_normalizer.target_names)
     }
 
+    pred_measurement_dict = apply_hard_truth_height_weight(
+        pred_measurement_dict,
+        hard_height_cm=args.height_cm if args.height_cm == args.height_cm else None,
+        hard_weight_kg=args.weight_kg if args.weight_kg == args.weight_kg else None,
+    )
     pred_measurement_dict = sanitize_stage2_measurements(
         pred_measurement_dict,
         fallback_height_cm=args.height_cm if args.height_cm == args.height_cm else None,
@@ -82,7 +88,8 @@ def run_two_stage(args, device) -> None:
 
     stage2_preprocessor = TabularPreprocessor.from_json(args.stage2_preprocessor)
     x = stage2_preprocessor.transform_single(stage2_feat)
-    x_tensor = torch.tensor([x], dtype=torch.float32, device=device)
+    x = torch.from_numpy(x).unsqueeze(0).to(device=device, dtype=torch.float32)
+    x_tensor = x
 
     stage2_model = BFMeasurementMLP(in_features=len(stage2_preprocessor.feature_names)).to(device)
     state2 = torch.load(args.stage2_checkpoint, map_location=device)

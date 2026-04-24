@@ -4,14 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-import csv
 import json
 import math
-import pickle
 import re
-from urllib.parse import urlparse
-
-import requests
 
 import numpy as np
 import pandas as pd
@@ -38,10 +33,7 @@ from .preprocess import (
 )
 from .pseudo_labels import build_standardized_feature_frame
 
-
 MEASUREMENT_TARGET_NAMES = [
-    "height",
-    "weight",
     "chest",
     "waist",
     "hip",
@@ -466,8 +458,6 @@ def _load_vertices_any(path: Path) -> np.ndarray:
 def _infer_axis_roles(vertices: np.ndarray) -> tuple[int, int, int]:
     ranges = np.ptp(vertices, axis=0)
     max_range = float(np.max(ranges))
-    # Most human body mesh datasets in this project are y-up. Prefer y as vertical
-    # when it is reasonably close to the largest extent.
     if ranges[1] >= 0.75 * max_range:
         vertical_axis = 1
     else:
@@ -756,439 +746,6 @@ def _group_assets_by_subject(paths: Sequence[Path]) -> Dict[str, List[Path]]:
     return out
 
 
-
-def _slugify_text(value: object) -> str:
-    s = str(value).strip().lower()
-    s = re.sub(r"[^a-z0-9]+", "_", s)
-    s = re.sub(r"_+", "_", s).strip("_")
-    return s
-
-
-def _coalesce_numeric_columns(df: pd.DataFrame, columns: Sequence[str]) -> pd.Series:
-    series_list: list[pd.Series] = []
-    for col in columns:
-        if col in df.columns:
-            series_list.append(pd.to_numeric(df[col], errors="coerce"))
-    if not series_list:
-        return pd.Series(np.nan, index=df.index, dtype=np.float32)
-    out = series_list[0].copy()
-    for s in series_list[1:]:
-        out = out.combine_first(s)
-    return out.astype(np.float32)
-
-
-def _mean_numeric_columns(df: pd.DataFrame, columns: Sequence[str]) -> pd.Series:
-    existing = [c for c in columns if c in df.columns]
-    if not existing:
-        return pd.Series(np.nan, index=df.index, dtype=np.float32)
-    return df[existing].apply(pd.to_numeric, errors="coerce").mean(axis=1).astype(np.float32)
-
-
-def _prepare_mendeley_3d_body_scans_table(raw_df: pd.DataFrame) -> pd.DataFrame:
-    work = raw_df.copy()
-    if "Scan Code" in work.columns and "scan code" not in work.columns:
-        work["scan code"] = work["Scan Code"].astype(str)
-    if "Scan Code" in work.columns and "subject_id" not in work.columns:
-        scan_numeric = pd.to_numeric(work["Scan Code"], errors="coerce")
-        work["subject_id"] = scan_numeric.map(
-            lambda v: str(int(v)) if pd.notna(v) else np.nan
-        )
-
-    work["height"] = _coalesce_numeric_columns(work, ["Height cm", "Subject Height"])
-    work["weight"] = _coalesce_numeric_columns(work, ["Weight kg"])
-    work["age"] = _coalesce_numeric_columns(work, ["Age"])
-    work["gender"] = work["Gender"] if "Gender" in work.columns else np.nan
-
-    work["chest"] = _coalesce_numeric_columns(
-        work,
-        [
-            "Chest / Bust Circum Tape Measure",
-            "Bust Girth With Drop Tape Measure",
-            "Axilla Chest Circumference Tape Measure",
-            "Hinged Bust Circumference",
-            "Hinged Upper Bust Circumference",
-            "Underbust Circum Tape Measure",
-        ],
-    )
-    work["waist"] = _coalesce_numeric_columns(
-        work,
-        [
-            "Waist Circum Tape Measure",
-            "Narrow Waist Tape Measure",
-            "Front Waist Tape Measure",
-            "Horizontal Waist Tape Measure",
-            "Pants Waist Tape Measure",
-            "Narrow Waist",
-            "Waist at 50%",
-        ],
-    )
-    work["hip"] = _coalesce_numeric_columns(
-        work,
-        [
-            "Hip Circum Tape Measure",
-            "Seat Circum Tape Measure",
-            "Front Hip Tape Measure",
-        ],
-    )
-    work["neck"] = _coalesce_numeric_columns(
-        work,
-        [
-            "Neck Circumference",
-            "Collar Circumference",
-        ],
-    )
-    work["abdomen"] = _coalesce_numeric_columns(
-        work,
-        [
-            "Abdomen Circum Tape Measure",
-            "Stomach Max Circum Tape Measure",
-            "Stomach FP Circum Tape Measure",
-        ],
-    )
-    work["thigh"] = _mean_numeric_columns(
-        work,
-        [
-            "Thigh Circumference Left",
-            "Thigh Circumference Right",
-            "MidThigh Circumference Left",
-            "MidThigh Circumference Right",
-        ],
-    )
-    return work
-
-
-def _find_first_file(root: Path, filename: str) -> Optional[Path]:
-    matches = sorted(root.rglob(filename))
-    return matches[0] if matches else None
-
-def _normalize_model_agency_name_list(values: Sequence[str] | str | None) -> set[str]:
-    if values is None:
-        return set()
-    if isinstance(values, str):
-        values = values.split(",")
-    return {str(v).strip() for v in values if str(v).strip()}
-
-def _filter_model_agency_payload(
-    payload: Dict[str, object],
-    agency_allowlist: Sequence[str] | str | None = None,
-    agency_skiplist: Sequence[str] | str | None = None,
-) -> Dict[str, object]:
-    allow = _normalize_model_agency_name_list(agency_allowlist)
-    skip = _normalize_model_agency_name_list(agency_skiplist)
-
-    filtered: Dict[str, object] = {}
-    for agency, info in payload.items():
-        agency_name = str(agency).strip()
-        if allow and agency_name not in allow:
-            continue
-        if agency_name in skip:
-            continue
-        filtered[agency_name] = info
-    return filtered
-    
-def _load_model_agency_manifest_rows(manifest_path: Path) -> list[dict[str, str]]:
-    if not manifest_path.exists():
-        return []
-    try:
-        with manifest_path.open("r", newline="", encoding="utf-8") as f:
-            return list(csv.DictReader(f))
-    except Exception:
-        return []
-
-
-def _write_model_agency_manifest_rows(
-    manifest_path: Path,
-    rows: Sequence[dict[str, object]],
-) -> None:
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = ["agency", "model_name", "subject_id", "url", "status", "local_path"]
-    with manifest_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({k: row.get(k, "") for k in fieldnames})
-
-def _load_model_agency_identity_map(root: Path) -> Dict[tuple[str, str], str]:
-    pkl_path = _find_first_file(root, "final_identities.pkl")
-    if pkl_path is None:
-        return {}
-    try:
-        payload = pickle.loads(pkl_path.read_bytes())
-    except Exception:
-        return {}
-    out: Dict[tuple[str, str], str] = {}
-    if isinstance(payload, dict):
-        items = payload.items()
-    else:
-        return {}
-    for key, value in items:
-        if not isinstance(key, tuple) or len(key) != 2:
-            continue
-        agency, name = str(key[0]), str(key[1])
-        out[(agency, name)] = f"ma_{int(value)}" if str(value).strip().isdigit() else _slugify_text(value)
-    return out
-
-
-def _load_model_agency_attribute_lookup(root: Path) -> Dict[tuple[str, str], Dict[str, float]]:
-    attr_path = _find_first_file(root, "attributes.json")
-    if attr_path is None:
-        return {}
-    try:
-        payload = json.loads(attr_path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    out: Dict[tuple[str, str], Dict[str, float]] = {}
-    if not isinstance(payload, dict):
-        return out
-    for agency, info in payload.items():
-        if not isinstance(info, dict):
-            continue
-        for name, values in info.items():
-            if not isinstance(values, dict):
-                continue
-            out[(str(agency), str(name))] = {
-                "guess_weight": float(values.get("guess_weight")) if values.get("guess_weight") is not None else np.nan,
-                "guess_height": float(values.get("guess_height")) if values.get("guess_height") is not None else np.nan,
-                "guess_age": float(values.get("guess_age")) if values.get("guess_age") is not None else np.nan,
-            }
-    return out
-
-def _url_to_image_suffix(url: str) -> str:
-    parsed = urlparse(str(url))
-    suffix = Path(parsed.path).suffix.lower()
-    if suffix in _IMAGE_EXTS:
-        return suffix
-    return ".jpg"
-
-def _download_model_agency_images_from_metadata(
-    root: Path,
-    payload: Dict[str, object],
-    identity_map: Dict[tuple[str, str], str],
-    max_images_per_subject: int = 2,
-    max_subjects: int | None = None,
-    timeout: int = 20,
-    agency_allowlist: Sequence[str] | str | None = None,
-    agency_skiplist: Sequence[str] | str | None = None,
-) -> tuple[List[Path], Path]:
-    image_root = root / "downloaded_images"
-    image_root.mkdir(parents=True, exist_ok=True)
-    manifest_path = root / "downloaded_images_manifest.csv"
-    payload = _filter_model_agency_payload(
-        payload,
-        agency_allowlist=agency_allowlist,
-        agency_skiplist=agency_skiplist,
-    )
-
-    # Load prior manifest so restarts can resume instead of starting over.
-    manifest_rows = _load_model_agency_manifest_rows(manifest_path)
-    manifest_by_key: dict[tuple[str, str], dict[str, str]] = {}
-    for row in manifest_rows:
-        subject_id = str(row.get("subject_id", "")).strip()
-        url = str(row.get("url", "")).strip()
-        if subject_id and url:
-            manifest_by_key[(subject_id, url)] = dict(row)
-
-    existing_images = [p for p in image_root.rglob("*") if _is_image_file(p)]
-    total_subject_candidates = 0
-    for agency, info in payload.items():
-        if not isinstance(info, dict):
-            continue
-        total_subject_candidates += len(list(info.get("model_name", [])))
-
-    print(
-        "[model_agency] starting/resuming download pass | "
-        f"existing_images={len(existing_images)} | "
-        f"manifest_rows={len(manifest_by_key)} | "
-        f"max_images_per_subject={max_images_per_subject} | "
-        f"subject_candidates={total_subject_candidates}",
-        flush=True,
-    )
-
-    session = requests.Session()
-    session.headers.update(
-        {
-            "User-Agent": (
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/122.0 Safari/537.36"
-            )
-        }
-    )
-
-    subject_counter = 0
-    scanned_subjects = 0
-    skipped_complete_subjects = 0
-    subjects_with_any_image = 0
-    new_downloads = 0
-    failure_count = 0
-
-    for agency, info in payload.items():
-        if max_subjects is not None and subject_counter >= max_subjects:
-            break
-        if not isinstance(info, dict):
-            continue
-
-        names = list(info.get("model_name", []))
-        image_urls = list(info.get("image_urls", []))
-
-        for idx, name in enumerate(names):
-            if max_subjects is not None and subject_counter >= max_subjects:
-                break
-
-            scanned_subjects += 1
-
-            urls = image_urls[idx] if idx < len(image_urls) else []
-            if not isinstance(urls, list) or not urls:
-                if scanned_subjects % 25 == 0:
-                    current_files = sum(1 for p in image_root.rglob("*") if _is_image_file(p))
-                    print(
-                        "[model_agency] progress | "
-                        f"scanned_subjects={scanned_subjects}/{total_subject_candidates} | "
-                        f"subjects_with_any_image={subjects_with_any_image} | "
-                        f"skipped_complete={skipped_complete_subjects} | "
-                        f"new_downloads={new_downloads} | "
-                        f"failures={failure_count} | "
-                        f"files_on_disk={current_files}",
-                        flush=True,
-                    )
-                continue
-
-            subject_id = identity_map.get((str(agency), str(name)), _slugify_text(f"{agency}_{name}"))
-            subject_dir = image_root / subject_id
-            subject_dir.mkdir(parents=True, exist_ok=True)
-
-            existing_subject_images = sorted(
-                [p for p in subject_dir.iterdir() if p.is_file() and _is_image_file(p)]
-            )
-            saved_here = min(len(existing_subject_images), max_images_per_subject)
-
-            if saved_here > 0:
-                subjects_with_any_image += 1
-
-            # If already complete from a previous run, skip immediately.
-            if saved_here >= max_images_per_subject:
-                skipped_complete_subjects += 1
-                subject_counter += 1
-                if scanned_subjects % 25 == 0:
-                    current_files = sum(1 for p in image_root.rglob("*") if _is_image_file(p))
-                    print(
-                        "[model_agency] progress | "
-                        f"scanned_subjects={scanned_subjects}/{total_subject_candidates} | "
-                        f"subjects_with_any_image={subjects_with_any_image} | "
-                        f"skipped_complete={skipped_complete_subjects} | "
-                        f"new_downloads={new_downloads} | "
-                        f"failures={failure_count} | "
-                        f"files_on_disk={current_files}",
-                        flush=True,
-                    )
-                continue
-
-            for url in urls:
-                if saved_here >= max_images_per_subject:
-                    break
-                if not isinstance(url, str) or not url.strip():
-                    continue
-
-                key = (subject_id, url)
-                prior = manifest_by_key.get(key)
-
-                # Skip only confirmed successful downloads with an existing local file.
-                if prior is not None and str(prior.get("status", "")).strip() == "downloaded":
-                    local_path = str(prior.get("local_path", "")).strip()
-                    if local_path and Path(local_path).exists():
-                        continue
-
-                try:
-                    response = session.get(str(url), stream=True, timeout=timeout, allow_redirects=True)
-                    response.raise_for_status()
-
-                    content_type = response.headers.get("Content-Type", "").lower()
-                    if "image" not in content_type and _url_to_image_suffix(str(url)) not in _IMAGE_EXTS:
-                        raise ValueError(f"unexpected content type: {content_type or 'unknown'}")
-
-                    role = "front" if saved_here == 0 else "side" if saved_here == 1 else "extra"
-                    suffix = _url_to_image_suffix(str(url))
-                    out_path = subject_dir / f"{subject_id}_{role}_{saved_here:02d}{suffix}"
-
-                    with open(out_path, "wb") as f:
-                        for chunk in response.iter_content(chunk_size=1024 * 128):
-                            if chunk:
-                                f.write(chunk)
-
-                    row = {
-                        "agency": str(agency),
-                        "model_name": str(name),
-                        "subject_id": subject_id,
-                        "url": str(url),
-                        "status": "downloaded",
-                        "local_path": str(out_path),
-                    }
-                    manifest_by_key[key] = row
-                    _write_model_agency_manifest_rows(manifest_path, list(manifest_by_key.values()))
-
-                    saved_here += 1
-                    new_downloads += 1
-
-                    print(
-                        "[model_agency] downloaded | "
-                        f"subject={subject_id} | "
-                        f"saved_here={saved_here}/{max_images_per_subject} | "
-                        f"new_downloads={new_downloads} | "
-                        f"path={out_path}",
-                        flush=True,
-                    )
-
-                except Exception as exc:
-                    failure_count += 1
-                    row = {
-                        "agency": str(agency),
-                        "model_name": str(name),
-                        "subject_id": subject_id,
-                        "url": str(url),
-                        "status": f"failed: {type(exc).__name__}",
-                        "local_path": "",
-                    }
-                    manifest_by_key[key] = row
-                    _write_model_agency_manifest_rows(manifest_path, list(manifest_by_key.values()))
-
-                    if failure_count % 25 == 0:
-                        current_files = sum(1 for p in image_root.rglob("*") if _is_image_file(p))
-                        print(
-                            "[model_agency] failures accumulating | "
-                            f"failures={failure_count} | "
-                            f"latest_subject={subject_id} | "
-                            f"latest_error={type(exc).__name__} | "
-                            f"files_on_disk={current_files}",
-                            flush=True,
-                        )
-                    continue
-
-            if saved_here > 0:
-                subject_counter += 1
-
-            if scanned_subjects % 25 == 0:
-                current_files = sum(1 for p in image_root.rglob("*") if _is_image_file(p))
-                print(
-                    "[model_agency] progress | "
-                    f"scanned_subjects={scanned_subjects}/{total_subject_candidates} | "
-                    f"subjects_with_any_image={subjects_with_any_image} | "
-                    f"skipped_complete={skipped_complete_subjects} | "
-                    f"new_downloads={new_downloads} | "
-                    f"failures={failure_count} | "
-                    f"files_on_disk={current_files}",
-                    flush=True,
-                )
-
-    downloaded_images = [p for p in image_root.rglob("*") if _is_image_file(p)]
-    print(
-        "[model_agency] finished download pass | "
-        f"total_files={len(downloaded_images)} | "
-        f"new_downloads={new_downloads} | "
-        f"failures={failure_count} | "
-        f"manifest={manifest_path}",
-        flush=True,
-    )
-    return downloaded_images, manifest_path
-
 def _build_records_from_image_table(
     raw_df: pd.DataFrame,
     std_df: pd.DataFrame,
@@ -1308,7 +865,6 @@ def build_shapy_hbw_records(root: str | Path) -> List[MeasurementSampleRecord]:
 
     kp_lookup = _build_hbw_keypoint_lookup(keypoint_root) if keypoint_root.exists() else {}
 
-    # Find leaf directories that actually contain images
     image_leaf_dirs: List[Path] = []
     for p in image_root.rglob("*"):
         if p.is_dir():
@@ -1372,7 +928,7 @@ def build_shapy_hbw_records(root: str | Path) -> List[MeasurementSampleRecord]:
     return records
 
 def _align_rows_to_subject_assets(raw_df: pd.DataFrame, asset_groups: Dict[str, List[Path]]) -> List[Tuple[int, str, List[Path]]]:
-    id_col = resolve_column(raw_df, ["id", "subject id", "subject", "sample id", "scan id", "scan code", "image id", "file", "filename"])
+    id_col = resolve_column(raw_df, ["id", "subject id", "subject", "sample id", "scan id", "image id", "file", "filename"])
     alignments: List[Tuple[int, str, List[Path]]] = []
     used_subjects: set[str] = set()
     for idx, row in raw_df.iterrows():
@@ -1512,7 +1068,7 @@ def build_mendeley_3d_body_scans_records(root: str | Path) -> List[MeasurementSa
     raw_df = _find_measurement_table(raw_root)
     std_df = None
     if raw_df is not None:
-        raw_df = _prepare_mendeley_3d_body_scans_table(raw_df)
+        raw_df = raw_df.copy()
         raw_df["__source__"] = "mendeley_3d_body_scans"
         std_df = build_standardized_feature_frame(raw_df)
 
@@ -1526,52 +1082,17 @@ def build_mendeley_3d_body_scans_records(root: str | Path) -> List[MeasurementSa
     return records
 
 
-def build_shapy_model_agency_records(
-    root: str | Path,
-    auto_download_images: bool = False,
-    max_images_per_subject: int = 2,
-    max_subjects: int | None = None,
-    timeout: int = 20,
-    agency_allowlist: Sequence[str] | str | None = None,
-    agency_skiplist: Sequence[str] | str | None = None,
-) -> List[MeasurementSampleRecord]:
+def build_shapy_model_agency_records(root: str | Path) -> List[MeasurementSampleRecord]:
     root = Path(root)
     cleaned = next(iter(sorted(root.rglob("cleaned_model_data.json"))), None)
     if cleaned is None:
         raise FileNotFoundError(f"Could not find cleaned_model_data.json under {root}")
+    image_files = [p for p in root.rglob("*") if _is_image_file(p)]
+    if not image_files:
+        raise RuntimeError("Model Agency metadata is present but no local images were found; skipping image training for this dataset.")
+    image_groups = _group_assets_by_subject(image_files)
 
     payload = json.loads(cleaned.read_text(encoding="utf-8"))
-    payload = _filter_model_agency_payload(
-        payload,
-        agency_allowlist=agency_allowlist,
-        agency_skiplist=agency_skiplist,
-    )
-    identity_map = _load_model_agency_identity_map(root)
-    attr_lookup = _load_model_agency_attribute_lookup(root)
-
-    image_files = [p for p in root.rglob("*") if _is_image_file(p)]
-
-    if auto_download_images:
-        image_files, manifest_path = _download_model_agency_images_from_metadata(
-            root=root,
-            payload=payload,
-            identity_map=identity_map,
-            max_images_per_subject=max_images_per_subject,
-            max_subjects=max_subjects,
-            timeout=timeout,
-            agency_allowlist=agency_allowlist,
-            agency_skiplist=agency_skiplist,
-        )
-        print(f"Model Agency image download manifest: {manifest_path}")
-    else:
-        image_files = [p for p in root.rglob("*") if _is_image_file(p)]
-
-    if not image_files:
-        raise RuntimeError(
-            "Model Agency metadata is present but no local images were found; "
-            "skipping image training for this dataset."
-        )
-
     rows: List[Dict[str, object]] = []
     for agency, info in payload.items():
         if not isinstance(info, dict):
@@ -1583,19 +1104,10 @@ def build_shapy_model_agency_records(
         hips = info.get("hips_cm", [])
         genders = info.get("gender", [])
         for i, name in enumerate(names):
-            subject_id = identity_map.get((str(agency), str(name)), _slugify_text(f"{agency}_{name}"))
-            attr_info = attr_lookup.get((str(agency), str(name)), {})
-            height_val = heights[i] if i < len(heights) else np.nan
-            if pd.isna(height_val):
-                height_val = attr_info.get("guess_height", np.nan)
             rows.append(
                 {
-                    "subject": subject_id,
-                    "agency": agency,
-                    "raw_name": name,
-                    "height": height_val,
-                    "weight": attr_info.get("guess_weight", np.nan),
-                    "age": attr_info.get("guess_age", np.nan),
+                    "subject": f"{agency}_{name}",
+                    "height": heights[i] if i < len(heights) else np.nan,
                     "chest": busts[i] if i < len(busts) else np.nan,
                     "waist": waists[i] if i < len(waists) else np.nan,
                     "hip": hips[i] if i < len(hips) else np.nan,
@@ -1607,25 +1119,10 @@ def build_shapy_model_agency_records(
     if raw_df.empty:
         raise RuntimeError("No usable Model Agency rows were parsed.")
     std_df = build_standardized_feature_frame(raw_df)
-    return _build_records_from_image_table(
-        raw_df,
-        std_df,
-        "shapy_model_agency",
-        image_files,
-        id_aliases=("subject",),
-        use_same_image_as_fallback=True,
-    )
+    return _build_records_from_image_table(raw_df, std_df, "shapy_model_agency", image_files, id_aliases=("subject",), use_same_image_as_fallback=True)
 
-def build_image_measurement_records(
-    data_root: str | Path,
-    disable_hf: bool = False,
-    auto_download_model_agency: bool = False,
-    model_agency_max_images_per_subject: int = 2,
-    model_agency_max_subjects: int | None = None,
-    model_agency_download_timeout: int = 20,
-    model_agency_allow_agencies: Sequence[str] | str | None = None,
-    model_agency_skip_agencies: Sequence[str] | str | None = None,
-) -> List[MeasurementSampleRecord]:
+
+def build_image_measurement_records(data_root: str | Path, disable_hf: bool = False) -> List[MeasurementSampleRecord]:
     data_root = Path(data_root)
     records: List[MeasurementSampleRecord] = []
 
@@ -1674,17 +1171,7 @@ def build_image_measurement_records(
     model_agency_root = data_root / "shapy_model_agency"
     if model_agency_root.exists():
         try:
-            records.extend(
-                build_shapy_model_agency_records(
-                    model_agency_root,
-                    auto_download_images=auto_download_model_agency,
-                    max_images_per_subject=model_agency_max_images_per_subject,
-                    max_subjects=model_agency_max_subjects,
-                    timeout=model_agency_download_timeout,
-                    agency_allowlist=model_agency_allow_agencies,
-                    agency_skiplist=model_agency_skip_agencies,
-                )
-            )
+            records.extend(build_shapy_model_agency_records(model_agency_root))
         except Exception as e:
             print(f"Model Agency records skipped: {e}")
 

@@ -1,0 +1,296 @@
+{
+  "cv_folds": 5,
+  "aggregate_end_to_end_bf_test_metrics": {
+    "accuracy_at_tolerance": {
+      "mean": 0.8146533966064453,
+      "std": 0.009254124946892262
+    },
+    "corr": {
+      "mean": 0.9619013667106628,
+      "std": 0.0022649671882390976
+    },
+    "mae": {
+      "mean": 1.2410427331924438,
+      "std": 0.026486869901418686
+    },
+    "rmse": {
+      "mean": 1.7767337560653687,
+      "std": 0.060958974063396454
+    },
+    "rounded_accuracy": {
+      "mean": 0.2970297038555145,
+      "std": 0.007720233406871557
+    }
+  },
+  "aggregate_per_source_end_to_end_metrics": {
+    "bodym": {
+      "runs": 5,
+      "metrics": {
+        "accuracy_at_tolerance": {
+          "mean": 0.8186937570571899,
+          "std": 0.00966252014040947
+        },
+        "corr": {
+          "mean": 0.9644849896430969,
+          "std": 0.002833934733644128
+        },
+        "count": {
+          "mean": 500.79998779296875,
+          "std": 0.40000003576278687
+        },
+        "mae": {
+          "mean": 1.217321515083313,
+          "std": 0.03472067788243294
+        },
+        "rmse": {
+          "mean": 1.7133359909057617,
+          "std": 0.050965726375579834
+        },
+        "rounded_accuracy": {
+          "mean": 0.2983209490776062,
+          "std": 0.008366971276700497
+        }
+      }
+    },
+    "combined": {
+      "runs": 5,
+      "metrics": {
+        "accuracy_at_tolerance": {
+          "mean": 0.8146533966064453,
+          "std": 0.009254124946892262
+        },
+        "corr": {
+          "mean": 0.9619013667106628,
+          "std": 0.0022649671882390976
+        },
+        "count": {
+          "mean": 505.0,
+          "std": 0.0
+        },
+        "mae": {
+          "mean": 1.2410426139831543,
+          "std": 0.026486888527870178
+        },
+        "rmse": {
+          "mean": 1.7767337560653687,
+          "std": 0.06095895543694496
+        },
+        "rounded_accuracy": {
+          "mean": 0.2970297038555145,
+          "std": 0.007720233406871557
+        }
+      }
+    },
+    "hf_body_measurements": {
+      "runs": 5,
+      "metrics": {
+        "accuracy_at_tolerance": {
+          "mean": 0.32999998331069946,
+          "std": 0.10295630246400833
+        },
+        "corr": {
+          "mean": 0.8797886967658997,
+          "std": 0.026127059012651443
+        },
+        "count": {
+          "mean": 4.199999809265137,
+          "std": 0.3999999761581421
+        },
+        "mae": {
+          "mean": 4.156249046325684,
+          "std": 1.5442957878112793
+        },
+        "rmse": {
+          "mean": 5.201690196990967,
+          "std": 1.9213860034942627
+        },
+        "rounded_accuracy": {
+          "mean": 0.12999999523162842,
+          "std": 0.16613247990608215
+        }
+      }
+    }
+  },
+  "folds": [
+    {
+      "fold": 1,
+      "end_to_end_bf_test_metrics": {
+        "mae": 1.247887134552002,
+        "rmse": 1.872969150543213,
+        "corr": 0.9610852907665837,
+        "accuracy_at_tolerance": 0.805940594059406,
+        "rounded_accuracy": 0.299009900990099
+      },
+      "per_source_end_to_end_metrics": {
+        "bodym": {
+          "mae": 1.2072541073762022,
+          "rmse": 1.7278920427392084,
+          "corr": 0.9667964310294861,
+          "accuracy_at_tolerance": 0.810379241516966,
+          "rounded_accuracy": 0.3013972055888224,
+          "count": 501
+        },
+        "hf_body_measurements": {
+          "mae": 6.337172269821167,
+          "rmse": 8.30294532467065,
+          "corr": 0.9186348590164903,
+          "accuracy_at_tolerance": 0.25,
+          "rounded_accuracy": 0.0,
+          "count": 4
+        },
+        "combined": {
+          "mae": 1.2478871225242811,
+          "rmse": 1.8729690893348774,
+          "corr": 0.9610852905263458,
+          "accuracy_at_tolerance": 0.805940594059406,
+          "rounded_accuracy": 0.299009900990099,
+          "count": 505
+        }
+      }
+    },
+    {
+      "fold": 2,
+      "end_to_end_bf_test_metrics": {
+        "mae": 1.2507126331329346,
+        "rmse": 1.8097891807556152,
+        "corr": 0.9590202906718682,
+        "accuracy_at_tolerance": 0.8237623762376237,
+        "rounded_accuracy": 0.29504950495049503
+      },
+      "per_source_end_to_end_metrics": {
+        "bodym": {
+          "mae": 1.2396498360086057,
+          "rmse": 1.7952587215755411,
+          "corr": 0.9598825377856797,
+          "accuracy_at_tolerance": 0.828,
+          "rounded_accuracy": 0.294,
+          "count": 500
+        },
+        "hf_body_measurements": {
+          "mae": 2.3569860458374023,
+          "rmse": 2.917814491023878,
+          "corr": 0.8996367562855373,
+          "accuracy_at_tolerance": 0.4,
+          "rounded_accuracy": 0.4,
+          "count": 5
+        },
+        "combined": {
+          "mae": 1.250712570759386,
+          "rmse": 1.809789192754566,
+          "corr": 0.9590202917739461,
+          "accuracy_at_tolerance": 0.8237623762376237,
+          "rounded_accuracy": 0.29504950495049503,
+          "count": 505
+        }
+      }
+    },
+    {
+      "fold": 3,
+      "end_to_end_bf_test_metrics": {
+        "mae": 1.1919262409210205,
+        "rmse": 1.7249799966812134,
+        "corr": 0.9645575930063299,
+        "accuracy_at_tolerance": 0.8277227722772277,
+        "rounded_accuracy": 0.3108910891089109
+      },
+      "per_source_end_to_end_metrics": {
+        "bodym": {
+          "mae": 1.157957787408289,
+          "rmse": 1.6434451364921867,
+          "corr": 0.9675246713236823,
+          "accuracy_at_tolerance": 0.8323353293413174,
+          "rounded_accuracy": 0.313373253493014,
+          "count": 501
+        },
+        "hf_body_measurements": {
+          "mae": 5.44648003578186,
+          "rmse": 6.1134849852257975,
+          "corr": 0.8531403443344543,
+          "accuracy_at_tolerance": 0.25,
+          "rounded_accuracy": 0.0,
+          "count": 4
+        },
+        "combined": {
+          "mae": 1.1919262804647133,
+          "rmse": 1.724979933822102,
+          "corr": 0.9645575937522723,
+          "accuracy_at_tolerance": 0.8277227722772277,
+          "rounded_accuracy": 0.3108910891089109,
+          "count": 505
+        }
+      }
+    },
+    {
+      "fold": 4,
+      "end_to_end_bf_test_metrics": {
+        "mae": 1.2427910566329956,
+        "rmse": 1.7736146450042725,
+        "corr": 0.9602901068759095,
+        "accuracy_at_tolerance": 0.80990099009901,
+        "rounded_accuracy": 0.29108910891089107
+      },
+      "per_source_end_to_end_metrics": {
+        "bodym": {
+          "mae": 1.220943881994434,
+          "rmse": 1.7203656093245643,
+          "corr": 0.9626769372143651,
+          "accuracy_at_tolerance": 0.8143712574850299,
+          "rounded_accuracy": 0.29141716566866266,
+          "count": 501
+        },
+        "hf_body_measurements": {
+          "mae": 3.9791531562805176,
+          "rmse": 5.142819722210981,
+          "corr": 0.851796060876797,
+          "accuracy_at_tolerance": 0.25,
+          "rounded_accuracy": 0.25,
+          "count": 4
+        },
+        "combined": {
+          "mae": 1.2427910841669971,
+          "rmse": 1.7736146184612027,
+          "corr": 0.9602901065814418,
+          "accuracy_at_tolerance": 0.80990099009901,
+          "rounded_accuracy": 0.29108910891089107,
+          "count": 505
+        }
+      }
+    },
+    {
+      "fold": 5,
+      "end_to_end_bf_test_metrics": {
+        "mae": 1.2718961238861084,
+        "rmse": 1.7023167610168457,
+        "corr": 0.964553248789336,
+        "accuracy_at_tolerance": 0.805940594059406,
+        "rounded_accuracy": 0.2891089108910891
+      },
+      "per_source_end_to_end_metrics": {
+        "bodym": {
+          "mae": 1.2608019614399133,
+          "rmse": 1.6797180924062134,
+          "corr": 0.9655442802038412,
+          "accuracy_at_tolerance": 0.8083832335329342,
+          "rounded_accuracy": 0.29141716566866266,
+          "count": 501
+        },
+        "hf_body_measurements": {
+          "mae": 2.6614530086517334,
+          "rmse": 3.5313864994533533,
+          "corr": 0.8757354623395214,
+          "accuracy_at_tolerance": 0.5,
+          "rounded_accuracy": 0.0,
+          "count": 4
+        },
+        "combined": {
+          "mae": 1.2718962271604028,
+          "rmse": 1.7023167965472188,
+          "corr": 0.9645532482758816,
+          "accuracy_at_tolerance": 0.805940594059406,
+          "rounded_accuracy": 0.2891089108910891,
+          "count": 505
+        }
+      }
+    }
+  ]
+}

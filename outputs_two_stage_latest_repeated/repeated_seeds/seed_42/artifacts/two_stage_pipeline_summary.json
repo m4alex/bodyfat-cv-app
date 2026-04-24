@@ -1,0 +1,250 @@
+{
+  "seed": 42,
+  "teacher_rf_path": "outputs_two_stage_latest_repeated/artifacts/measurement_to_bf_teacher_rf/measurement_to_bf.joblib",
+  "stage1_checkpoint": "outputs_two_stage_latest_repeated/repeated_seeds/seed_42/checkpoints/stage1_measurement_model.pt",
+  "stage2_checkpoint": "outputs_two_stage_latest_repeated/repeated_seeds/seed_42/checkpoints/stage2_bf_model.pt",
+  "stage1_measurement_targets": [
+    "chest",
+    "waist",
+    "hip",
+    "neck",
+    "abdomen",
+    "thigh"
+  ],
+  "stage2_feature_names": [
+    "height",
+    "weight",
+    "bmi",
+    "chest",
+    "waist",
+    "hip",
+    "abdomen",
+    "thigh",
+    "whr",
+    "whtr",
+    "age",
+    "sex_code"
+  ],
+  "bf_split_audit": {
+    "seed": 42,
+    "train": {
+      "split": "train",
+      "count": 1767,
+      "num_groups": 1767,
+      "target_min": 6.2538767,
+      "target_max": 40.519493103027344,
+      "target_mean": 20.834512358909812,
+      "target_std": 6.462058688017627,
+      "source_counts": {
+        "bodym": 1752,
+        "hf_body_measurements": 15
+      },
+      "source_target_mean": {
+        "bodym": 20.8261934956621,
+        "hf_body_measurements": 21.806155586242674
+      }
+    },
+    "val": {
+      "split": "val",
+      "count": 379,
+      "num_groups": 379,
+      "target_min": 8.052651,
+      "target_max": 38.19837,
+      "target_mean": 21.18141545017921,
+      "target_std": 6.620941484936687,
+      "source_counts": {
+        "bodym": 376,
+        "hf_body_measurements": 3
+      },
+      "source_target_mean": {
+        "bodym": 21.217004829787232,
+        "hf_body_measurements": 16.720879872639973
+      }
+    },
+    "test": {
+      "split": "test",
+      "count": 379,
+      "num_groups": 379,
+      "target_min": 6.9574943,
+      "target_max": 37.339146,
+      "target_mean": 20.57728868416371,
+      "target_std": 6.381726195197562,
+      "source_counts": {
+        "bodym": 376,
+        "hf_body_measurements": 3
+      },
+      "source_target_mean": {
+        "bodym": 20.574336172340427,
+        "hf_body_measurements": 20.947336832682293
+      }
+    },
+    "group_overlap": {
+      "train_val": 0,
+      "train_test": 0,
+      "val_test": 0
+    }
+  },
+  "measurement_split_audit": {
+    "strategy": "aligned_to_bf_val_test_groups",
+    "train": {
+      "split": "train",
+      "count": 5420,
+      "num_groups": 4929,
+      "source_counts": {
+        "bodym": 1752,
+        "shapy_hbw": 20,
+        "shapy_model_agency": 973,
+        "zenodo_bodyfit": 2675
+      },
+      "per_target_counts": {
+        "chest": 5407,
+        "waist": 5416,
+        "hip": 5281,
+        "neck": 2695,
+        "abdomen": 2695,
+        "thigh": 4447
+      },
+      "per_target_mean": {
+        "chest": 98.42546844482422,
+        "waist": 120.93303680419922,
+        "hip": 134.71942138671875,
+        "neck": 62.07109069824219,
+        "abdomen": 145.1287841796875,
+        "thigh": 68.1718521118164
+      }
+    },
+    "val": {
+      "split": "val",
+      "count": 376,
+      "num_groups": 376,
+      "source_counts": {
+        "bodym": 376
+      },
+      "per_target_counts": {
+        "chest": 376,
+        "waist": 376,
+        "hip": 376,
+        "neck": 0,
+        "abdomen": 0,
+        "thigh": 376
+      },
+      "per_target_mean": {
+        "chest": 101.95134735107422,
+        "waist": 89.61376190185547,
+        "hip": 102.74098205566406,
+        "neck": NaN,
+        "abdomen": NaN,
+        "thigh": 53.95134353637695
+      }
+    },
+    "test": {
+      "split": "test",
+      "count": 376,
+      "num_groups": 376,
+      "source_counts": {
+        "bodym": 376
+      },
+      "per_target_counts": {
+        "chest": 376,
+        "waist": 376,
+        "hip": 376,
+        "neck": 0,
+        "abdomen": 0,
+        "thigh": 376
+      },
+      "per_target_mean": {
+        "chest": 101.11604309082031,
+        "waist": 89.05552673339844,
+        "hip": 101.77705383300781,
+        "neck": NaN,
+        "abdomen": NaN,
+        "thigh": 53.63762283325195
+      }
+    },
+    "group_overlap": {
+      "train_val": 0,
+      "train_test": 0,
+      "val_test": 0
+    },
+    "locked_bf_val_groups": 379,
+    "locked_bf_test_groups": 379
+  },
+  "stage1_test_metrics": {
+    "loss": 0.01681613154273401,
+    "mean_mae": 2.5742558240890503,
+    "mean_rmse": 3.3715115189552307,
+    "per_target": {
+      "chest": {
+        "count": 376,
+        "mae": 2.4689271450042725,
+        "rmse": 3.353621482849121
+      },
+      "waist": {
+        "count": 376,
+        "mae": 3.5486810207366943,
+        "rmse": 4.540050029754639
+      },
+      "hip": {
+        "count": 376,
+        "mae": 2.6556179523468018,
+        "rmse": 3.43365478515625
+      },
+      "neck": {
+        "count": 0,
+        "mae": NaN,
+        "rmse": NaN
+      },
+      "abdomen": {
+        "count": 0,
+        "mae": NaN,
+        "rmse": NaN
+      },
+      "thigh": {
+        "count": 376,
+        "mae": 1.6237971782684326,
+        "rmse": 2.158719778060913
+      }
+    }
+  },
+  "stage2_tabular_test_metrics": {
+    "mae": 1.183404564857483,
+    "rmse": 1.6664252281188965,
+    "corr": 0.9654389202805707,
+    "accuracy_at_tolerance": 0.8126649076517151,
+    "rounded_accuracy": 0.3324538258575198,
+    "loss": 0.7986032278682437
+  },
+  "end_to_end_bf_test_metrics": {
+    "mae": 1.183404564857483,
+    "rmse": 1.6664252281188965,
+    "corr": 0.9654389203144184,
+    "accuracy_at_tolerance": 0.8126649076517151,
+    "rounded_accuracy": 0.3324538258575198
+  },
+  "per_source_end_to_end_metrics": {
+    "bodym": {
+      "mae": 1.1762850615422349,
+      "rmse": 1.6602085325320297,
+      "corr": 0.9658217540012463,
+      "accuracy_at_tolerance": 0.8164893617021277,
+      "rounded_accuracy": 0.3351063829787234,
+      "count": 376
+    },
+    "hf_body_measurements": {
+      "mae": 2.075711250305176,
+      "rmse": 2.3170991453707828,
+      "corr": 0.998419980732751,
+      "accuracy_at_tolerance": 0.3333333333333333,
+      "rounded_accuracy": 0.0,
+      "count": 3
+    },
+    "combined": {
+      "mae": 1.1834045300548703,
+      "rmse": 1.6664252237838397,
+      "corr": 0.9654389197258659,
+      "accuracy_at_tolerance": 0.8126649076517151,
+      "rounded_accuracy": 0.3324538258575198,
+      "count": 379
+    }
+  }
+}

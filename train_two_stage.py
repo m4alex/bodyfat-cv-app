@@ -111,7 +111,6 @@ def build_bf_records(data_root: Path, teacher_model, output_dir: Path, disable_h
         hf_summary_json = output_dir / "artifacts" / "hf_pseudo_label_summary.json"
         if not hf_csv.exists():
             from data.datasets import build_hf_dataframe
-
             hf_df = build_hf_dataframe(hf_root)
             pseudo_label_hf(hf_df, teacher_model, output_csv=hf_csv, summary_json=hf_summary_json)
         try:
@@ -167,6 +166,19 @@ def build_end_to_end_eval_measurement_records(bf_records: List) -> List[Measurem
     return records
 
 
+def _apply_hard_truth_height_weight(
+    predicted_measurements: Dict[str, float],
+    height_cm: float | None = None,
+    weight_kg: float | None = None,
+) -> Dict[str, float]:
+    out = dict(predicted_measurements)
+    if height_cm is not None and np.isfinite(height_cm) and height_cm > 0:
+        out["height"] = float(height_cm)
+    if weight_kg is not None and np.isfinite(weight_kg) and weight_kg > 0:
+        out["weight"] = float(weight_kg)
+    return out
+
+
 def build_stage2_frame_from_stage1_predictions(
     measurement_model,
     measurement_loader,
@@ -182,25 +194,28 @@ def build_stage2_frame_from_stage1_predictions(
     )
 
     rows = []
-    clip_counts = {k: 0 for k in MEASUREMENT_TARGET_NAMES}
+    clip_counts = {k: 0 for k in ["height", "weight"] + list(MEASUREMENT_TARGET_NAMES)}
 
     for rec, pred_row in zip(measurement_records, y_pred_meas):
-        decoded = decode_metadata_vector(
-            getattr(rec, "metadata", [0.0, 0.0, 0.0, 0.0, -1.0])
-        )
+        decoded = decode_metadata_vector(getattr(rec, "metadata", [0.0, 0.0, 0.0, 0.0, -1.0]))
 
         raw_predicted_measurements = {
             name: float(pred_row[i]) for i, name in enumerate(MEASUREMENT_TARGET_NAMES)
         }
 
-        cleaned_measurements = sanitize_stage2_measurements(
+        stage2_measurements = _apply_hard_truth_height_weight(
             raw_predicted_measurements,
+            height_cm=decoded.get("height_cm", np.nan),
+            weight_kg=decoded.get("weight_kg", np.nan),
+        )
+        cleaned_measurements = sanitize_stage2_measurements(
+            stage2_measurements,
             fallback_height_cm=decoded.get("height_cm", np.nan),
             fallback_weight_kg=decoded.get("weight_kg", np.nan),
         )
 
-        for name in MEASUREMENT_TARGET_NAMES:
-            raw_val = raw_predicted_measurements.get(name, np.nan)
+        for name in clip_counts:
+            raw_val = stage2_measurements.get(name, np.nan)
             clean_val = cleaned_measurements.get(name, np.nan)
             if np.isfinite(raw_val) and np.isfinite(clean_val) and abs(raw_val - clean_val) > 1e-6:
                 clip_counts[name] += 1
@@ -223,21 +238,16 @@ def build_stage2_frame_from_stage1_predictions(
             val = feat.get(name, np.nan)
             row[name] = float(val) if pd.notna(val) else np.nan
 
-        for name in MEASUREMENT_TARGET_NAMES:
-            row[f"raw_pred_{name}"] = float(raw_predicted_measurements.get(name, np.nan))
+        for name in ["height", "weight"] + list(MEASUREMENT_TARGET_NAMES):
             row[f"used_{name}"] = float(cleaned_measurements.get(name, np.nan))
 
         row["decoded_height_cm"] = float(decoded.get("height_cm", np.nan))
         row["decoded_weight_kg"] = float(decoded.get("weight_kg", np.nan))
         row["decoded_age_years"] = float(decoded.get("age_years", np.nan))
         row["decoded_sex_code"] = float(decoded.get("sex_code", -1.0))
-
         rows.append(row)
 
-    return {
-        "df": pd.DataFrame(rows),
-        "clip_counts": clip_counts,
-    }
+    return {"df": pd.DataFrame(rows), "clip_counts": clip_counts}
 
 
 def run_end_to_end_two_stage(
@@ -256,7 +266,7 @@ def run_end_to_end_two_stage(
 
     feature_rows = []
     rows = []
-    clip_counts = {k: 0 for k in MEASUREMENT_TARGET_NAMES}
+    clip_counts = {k: 0 for k in ["height", "weight"] + list(MEASUREMENT_TARGET_NAMES)}
 
     for rec, pred_row in zip(measurement_records, y_pred_meas):
         decoded = decode_metadata_vector(getattr(rec, "metadata", [0.0, 0.0, 0.0, 0.0, -1.0]))
@@ -265,14 +275,19 @@ def run_end_to_end_two_stage(
             name: float(pred_row[i]) for i, name in enumerate(MEASUREMENT_TARGET_NAMES)
         }
 
-        cleaned_measurements = sanitize_stage2_measurements(
+        stage2_measurements = _apply_hard_truth_height_weight(
             raw_predicted_measurements,
+            height_cm=decoded.get("height_cm", np.nan),
+            weight_kg=decoded.get("weight_kg", np.nan),
+        )
+        cleaned_measurements = sanitize_stage2_measurements(
+            stage2_measurements,
             fallback_height_cm=decoded.get("height_cm", np.nan),
             fallback_weight_kg=decoded.get("weight_kg", np.nan),
         )
 
-        for name in MEASUREMENT_TARGET_NAMES:
-            raw_val = raw_predicted_measurements.get(name, np.nan)
+        for name in clip_counts:
+            raw_val = stage2_measurements.get(name, np.nan)
             clean_val = cleaned_measurements.get(name, np.nan)
             if np.isfinite(raw_val) and np.isfinite(clean_val) and abs(raw_val - clean_val) > 1e-6:
                 clip_counts[name] += 1
@@ -290,8 +305,7 @@ def run_end_to_end_two_stage(
             "subject_id": rec.subject_id,
             "target_bf_percent": float(rec.target),
         }
-        for name in MEASUREMENT_TARGET_NAMES:
-            row[f"raw_pred_{name}"] = float(raw_predicted_measurements.get(name, np.nan))
+        for name in ["height", "weight"] + list(MEASUREMENT_TARGET_NAMES):
             row[f"used_{name}"] = float(cleaned_measurements.get(name, np.nan))
         row["decoded_height_cm"] = float(decoded.get("height_cm", np.nan))
         row["decoded_weight_kg"] = float(decoded.get("weight_kg", np.nan))
@@ -313,27 +327,11 @@ def run_end_to_end_two_stage(
         row.update({f"stage2_{k}": float(v) if pd.notna(v) else np.nan for k, v in feat.items()})
 
     print("[end2end] measurement overrides/clamps:", clip_counts)
-
-    return {
-        "metrics": metrics,
-        "predictions_df": pd.DataFrame(rows),
-    }
-
-
-def _group_ids(records: Sequence) -> set[str]:
-    out = set()
-    for rec in records:
-        if hasattr(rec, "group_id"):
-            out.add(str(rec.group_id))
-        else:
-            out.add(f"{rec.source_name}::{rec.subject_id}")
-    return out
+    return {"metrics": metrics, "predictions_df": pd.DataFrame(rows)}
 
 
 def evaluate_per_source(records, y_true, y_pred, tolerance: float = 2.0) -> Dict[str, Dict[str, float]]:
     out: Dict[str, Dict[str, float]] = {}
-    if len(records) != len(y_true) or len(records) != len(y_pred):
-        raise ValueError("records and predictions must have matching lengths")
     by_source: Dict[str, List[int]] = {}
     for i, rec in enumerate(records):
         by_source.setdefault(rec.source_name, []).append(i)
@@ -354,15 +352,24 @@ def aggregate_per_source_metric_dicts(metric_payloads: Sequence[Dict[str, Dict[s
     out: Dict[str, object] = {}
     for source in sources:
         rows = [payload[source] for payload in metric_payloads if source in payload]
-        out[source] = {
-            "runs": len(rows),
-            "metrics": aggregate_metric_dicts(rows),
-        }
+        out[source] = {"runs": len(rows), "metrics": aggregate_metric_dicts(rows)}
     return out
 
 
 def parse_seed_list(seeds_arg: str) -> List[int]:
+    if not seeds_arg.strip():
+        return []
     return [int(x.strip()) for x in seeds_arg.split(",") if x.strip()]
+
+
+def _group_ids(records: Sequence) -> set[str]:
+    out = set()
+    for rec in records:
+        if hasattr(rec, "group_id"):
+            out.add(str(rec.group_id))
+        else:
+            out.add(f"{rec.source_name}::{rec.subject_id}")
+    return out
 
 
 def align_measurement_records_to_bf_split(
@@ -404,12 +411,7 @@ def align_measurement_records_to_bf_split(
         "locked_bf_val_groups": len(bf_val_groups),
         "locked_bf_test_groups": len(bf_test_groups),
     }
-    return {
-        "train_records": train_records,
-        "val_records": val_records,
-        "test_records": test_records,
-        "audit": audit,
-    }
+    return {"train_records": train_records, "val_records": val_records, "test_records": test_records, "audit": audit}
 
 
 def run_two_stage_pipeline_once(
@@ -496,12 +498,7 @@ def run_two_stage_pipeline_once(
 
     def _make_stage1_loader(records):
         ds = TwoViewMeasurementDataset(records, normalizer=measurement_normalizer, augment=False)
-        return DataLoader(
-            ds,
-            batch_size=args.batch_size,
-            shuffle=False,
-            num_workers=args.num_workers,
-        )
+        return DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers)
 
     stage2_train_pack = build_stage2_frame_from_stage1_predictions(
         measurement_model=stage1_model,
@@ -529,16 +526,9 @@ def run_two_stage_pipeline_once(
     print("[stage2-from-stage1] val measurement overrides/clamps:", stage2_val_pack["clip_counts"])
     print("[stage2-from-stage1] test measurement overrides/clamps:", stage2_test_pack["clip_counts"])
 
-    stage2_splits = {
-        "train": stage2_train_pack["df"],
-        "val": stage2_val_pack["df"],
-        "test": stage2_test_pack["df"],
-    }
+    stage2_splits = {"train": stage2_train_pack["df"], "val": stage2_val_pack["df"], "test": stage2_test_pack["df"]}
 
-    stage2_preprocessor = TabularPreprocessor.fit(
-        stage2_splits["train"],
-        feature_names=STAGE2_FEATURE_NAMES,
-    )
+    stage2_preprocessor = TabularPreprocessor.fit(stage2_splits["train"], feature_names=STAGE2_FEATURE_NAMES)
     stage2_preprocessor.to_json(output_dir / "artifacts" / "stage2_tabular_preprocessor.json")
 
     stage2_bundle = make_stage2_dataloaders(
@@ -595,31 +585,12 @@ def run_two_stage_pipeline_once(
     )
     end2end_df = end2end["predictions_df"]
     end2end_df.to_csv(output_dir / "artifacts" / "two_stage_end_to_end_test_predictions.csv", index=False)
-    plot_prediction_scatter(
-        end2end_df["target_bf_percent"].to_numpy(),
-        end2end_df["predicted_bf_percent"].to_numpy(),
-        output_dir / "figures" / "two_stage_end_to_end",
-    )
-    plot_bland_altman(
-        end2end_df["target_bf_percent"].to_numpy(),
-        end2end_df["predicted_bf_percent"].to_numpy(),
-        output_dir / "figures" / "two_stage_end_to_end",
-    )
-    plot_residual_histogram(
-        end2end_df["target_bf_percent"].to_numpy(),
-        end2end_df["predicted_bf_percent"].to_numpy(),
-        output_dir / "figures" / "two_stage_end_to_end",
-    )
-    plot_error_by_target(
-        end2end_df["target_bf_percent"].to_numpy(),
-        end2end_df["predicted_bf_percent"].to_numpy(),
-        output_dir / "figures" / "two_stage_end_to_end",
-    )
-    plot_tolerance_bars(
-        end2end_df["target_bf_percent"].to_numpy(),
-        end2end_df["predicted_bf_percent"].to_numpy(),
-        output_dir / "figures" / "two_stage_end_to_end",
-    )
+    plot_prediction_scatter(end2end_df["target_bf_percent"].to_numpy(), end2end_df["predicted_bf_percent"].to_numpy(), output_dir / "figures" / "two_stage_end_to_end")
+    plot_bland_altman(end2end_df["target_bf_percent"].to_numpy(), end2end_df["predicted_bf_percent"].to_numpy(), output_dir / "figures" / "two_stage_end_to_end")
+    plot_residual_histogram(end2end_df["target_bf_percent"].to_numpy(), end2end_df["predicted_bf_percent"].to_numpy(), output_dir / "figures" / "two_stage_end_to_end")
+    plot_error_by_target(end2end_df["target_bf_percent"].to_numpy(), end2end_df["predicted_bf_percent"].to_numpy(), output_dir / "figures" / "two_stage_end_to_end")
+    plot_tolerance_bars(end2end_df["target_bf_percent"].to_numpy(), end2end_df["predicted_bf_percent"].to_numpy(), output_dir / "figures" / "two_stage_end_to_end")
+
     per_source_end2end = evaluate_per_source(
         bf_split.test_records,
         end2end_df["target_bf_percent"].to_numpy(),
@@ -643,7 +614,6 @@ def run_two_stage_pipeline_once(
         "per_source_end_to_end_metrics": per_source_end2end,
     }
     save_json(output_dir / "artifacts" / "two_stage_pipeline_summary.json", final_summary)
-
     print("\n=== Two-stage pipeline summary ===")
     print(json.dumps(final_summary, indent=2))
     return final_summary
@@ -664,10 +634,7 @@ def run_grouped_cv_two_stage(
         n_splits=args.cv_folds,
         seed=args.cv_seed,
     ):
-        print(
-            f"\n[CV] two-stage | fold {fold_idx}/{args.cv_folds} | "
-            f"trainval={len(trainval_records)} | test={len(test_records)}"
-        )
+        print(f"\n[CV] two-stage | fold {fold_idx}/{args.cv_folds} | trainval={len(trainval_records)} | test={len(test_records)}")
         inner_split = split_records_grouped(
             trainval_records,
             val_size=args.cv_val_size,
@@ -699,12 +666,8 @@ def run_grouped_cv_two_stage(
 
     return {
         "cv_folds": args.cv_folds,
-        "aggregate_end_to_end_bf_test_metrics": aggregate_metric_dicts(
-            [fp["end_to_end_bf_test_metrics"] for fp in fold_payloads]
-        ),
-        "aggregate_per_source_end_to_end_metrics": aggregate_per_source_metric_dicts(
-            [fp["per_source_end_to_end_metrics"] for fp in fold_payloads]
-        ),
+        "aggregate_end_to_end_bf_test_metrics": aggregate_metric_dicts([fp["end_to_end_bf_test_metrics"] for fp in fold_payloads]),
+        "aggregate_per_source_end_to_end_metrics": aggregate_per_source_metric_dicts([fp["per_source_end_to_end_metrics"] for fp in fold_payloads]),
         "folds": fold_payloads,
     }
 
@@ -731,11 +694,6 @@ def main() -> None:
     parser.add_argument("--cv_seed", type=int, default=123)
     parser.add_argument("--cv_val_size", type=float, default=0.15)
     parser.add_argument("--cv_test_size", type=float, default=0.15)
-    parser.add_argument("--model_agency_auto_download", action="store_true")
-    parser.add_argument("--model_agency_max_images_per_subject", type=int, default=2)
-    parser.add_argument("--model_agency_max_subjects", type=int, default=0)
-    parser.add_argument("--model_agency_download_timeout", type=int, default=20)
-    parser.add_argument("--model_agency_skip_agencies", type=str, default="")
     args = parser.parse_args()
 
     data_root = Path(args.data_root)
@@ -752,17 +710,9 @@ def main() -> None:
     print("\nBF record counts by source:")
     print(dict(Counter(r.source_name for r in bf_records)))
     print("\nBF group counts by source:")
-    print(dict(Counter(r.source_name for r in {f"{x.source_name}::{x.subject_id}": x for x in bf_records}.values())))
+    print(dict(Counter(r.source_name for r in {f'{x.source_name}::{x.subject_id}': x for x in bf_records}.values())))
 
-    measurement_records_all = build_image_measurement_records(
-        data_root,
-        disable_hf=args.disable_hf,
-        auto_download_model_agency=args.model_agency_auto_download,
-        model_agency_max_images_per_subject=args.model_agency_max_images_per_subject,
-        model_agency_max_subjects=None if args.model_agency_max_subjects <= 0 else args.model_agency_max_subjects,
-        model_agency_download_timeout=args.model_agency_download_timeout,
-        model_agency_skip_agencies=args.model_agency_skip_agencies,
-    )
+    measurement_records_all = build_image_measurement_records(data_root, disable_hf=args.disable_hf)
 
     seed_list = parse_seed_list(args.seed_list) if args.seed_list.strip() else [args.seed]
     run_summaries: List[Dict[str, object]] = []
@@ -781,16 +731,12 @@ def main() -> None:
         )
         run_summaries.append(summary)
 
-    repeated_seed_summary: Dict[str, object] = {"skipped": len(seed_list) <= 1}
+    repeated_seed_summary: Dict[str, object] = {"skipped": len(run_summaries) <= 1}
     if len(run_summaries) > 1:
         repeated_seed_summary = {
             "seeds": seed_list,
-            "aggregate_end_to_end_bf_test_metrics": aggregate_metric_dicts(
-                [rs["end_to_end_bf_test_metrics"] for rs in run_summaries]
-            ),
-            "aggregate_per_source_end_to_end_metrics": aggregate_per_source_metric_dicts(
-                [rs["per_source_end_to_end_metrics"] for rs in run_summaries]
-            ),
+            "aggregate_end_to_end_bf_test_metrics": aggregate_metric_dicts([rs["end_to_end_bf_test_metrics"] for rs in run_summaries]),
+            "aggregate_per_source_end_to_end_metrics": aggregate_per_source_metric_dicts([rs["per_source_end_to_end_metrics"] for rs in run_summaries]),
             "runs": [
                 {
                     "seed": rs["seed"],

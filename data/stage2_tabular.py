@@ -43,6 +43,18 @@ PLAUSIBLE_MEASUREMENT_RANGES = {
     "thigh": (30.0, 100.0),
 }
 
+def apply_hard_truth_height_weight(
+    predicted_measurements: Dict[str, float],
+    hard_height_cm: float | None = None,
+    hard_weight_kg: float | None = None,
+) -> Dict[str, float]:
+    out = dict(predicted_measurements)
+    if hard_height_cm is not None and np.isfinite(hard_height_cm) and float(hard_height_cm) > 0:
+        out["height"] = float(hard_height_cm)
+    if hard_weight_kg is not None and np.isfinite(hard_weight_kg) and float(hard_weight_kg) > 0:
+        out["weight"] = float(hard_weight_kg)
+    return out
+
 def sanitize_stage2_measurements(
     predicted_measurements: Dict[str, float],
     fallback_height_cm: float | None = None,

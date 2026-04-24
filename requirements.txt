@@ -6,6 +6,9 @@ joblib
 matplotlib
 numpy
 onnx
+onnxruntime
+tensorflow
+onnx2tf
 opencv-python
 openpyxl
 pandas

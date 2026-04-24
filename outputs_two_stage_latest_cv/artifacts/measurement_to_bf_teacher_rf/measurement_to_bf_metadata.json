@@ -1,0 +1,27 @@
+{
+  "feature_columns": [
+    "age",
+    "height",
+    "weight",
+    "bmi",
+    "neck",
+    "chest",
+    "abdomen",
+    "hip",
+    "thigh",
+    "knee",
+    "ankle",
+    "forearm",
+    "bicep",
+    "wrist",
+    "gender"
+  ],
+  "target_column": "body_fat_percent",
+  "metrics": {
+    "mae": 3.159975465094669,
+    "rmse": 4.129327258339363,
+    "r2": 0.8291863215980372,
+    "n_train": 1008.0,
+    "n_val": 253.0
+  }
+}
