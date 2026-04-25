@@ -11,8 +11,8 @@ We still need to decide on the framework:
 
 - [X] Decide on framework (Flutter vs React Native) Decided on Flutter
 - [X] Set up basic project (`/flutter` or `/react_native` subfolder)
-- [ ] Implement camera capture for front + side photos
-- [ ] Add simple UI to show predicted BF% from the on‑device model
-- [ ] Hook up TFLite model and replicate Python preprocessing
+- [X] Implement camera capture for front + side photos
+- [X] Add simple UI to show predicted BF% from the on‑device model
+- [X] Hook up TFLite model and replicate Python preprocessing
 - [ ] Add history/progress screen (charts over time)
 - [ ] Add basic settings: units, reminders, privacy options

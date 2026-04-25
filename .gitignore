@@ -2,3 +2,17 @@ datasets/
 **/.ipynb_checkpoints/
 **/__pycache__/
 *.pyc
+
+.vscode/
+.idea/
+**/.idea/
+
+mobile_app/.dart_tool/
+mobile_app/build/
+mobile_app/.flutter-plugins
+mobile_app/.flutter-plugins-dependencies
+mobile_app/.packages
+
+.venv/
+env/
+*.egg-info/
