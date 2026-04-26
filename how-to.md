@@ -314,6 +314,36 @@ Expected behavior:
 
 ## 8. Run backend API
 
+Common debugging commands
+
+```bash
+sudo apt-get update
+sudo apt-get install -y libgl1
+```
+
+Or
+
+```bash
+sudo apt-get install -y libgl1 libglib2.0-0
+```
+
+Or
+
+```bash
+pip uninstall opencv-python -y
+pip install opencv-python-headless
+```
+
+Or
+
+```bash
+pip uninstall opencv-python -y
+pip install opencv-python-headless
+sudo apt-get install -y libglib2.0-0
+```
+
+Backend API command
+
 ```bash
 python frontend_api_server.py \
   --outputs_dir ./outputs_two_stage_latest \
@@ -332,6 +362,18 @@ In Codespaces, use the forwarded URL for port 8000 instead of `localhost` inside
 ---
 
 ## 9. Run Flutter Web in Codespaces
+
+Retreive Flutter if need be
+
+```bash
+git clone https://github.com/flutter/flutter.git -b stable --depth 1 ~/flutter
+echo 'export PATH="$HOME/flutter/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+
+flutter --version
+flutter config --enable-web
+flutter doctor
+```
 
 Flutter Web cannot use `tflite_flutter`, so the app must use the backend fallback path.
 
