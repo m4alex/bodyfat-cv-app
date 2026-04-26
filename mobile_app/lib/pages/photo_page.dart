@@ -1,11 +1,11 @@
-import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
 import 'results_page.dart';
- 
+
 class PhotoPage extends StatefulWidget {
   final double? heightCm;
   final double? weightKg;
@@ -25,94 +25,62 @@ class PhotoPage extends StatefulWidget {
 }
 
 class _PhotoPageState extends State<PhotoPage> {
-  File? frontImage;
-  File? sideImage;
+  XFile? frontImage;
+  XFile? sideImage;
   List<String> frontWarnings = const [];
   List<String> sideWarnings = const [];
 
   final ImagePicker picker = ImagePicker();
 
-  Future<ui.Image> _decodeUiImage(Uint8List bytes) {
-    final completer = Completer<ui.Image>();
-    ui.decodeImageFromList(bytes, (image) {
-      completer.complete(image);
-    });
-    return completer.future;
+  Future<ui.Image> _decodeUiImage(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    return frame.image;
   }
 
-  Future<List<String>> _runLocalChecks(File file, {required String label}) async {
+  Future<List<String>> _runLocalChecks(XFile file, {required String label}) async {
     final warnings = <String>[];
-
-    if (!await file.exists()) {
-      warnings.add('$label image could not be read.');
-      return warnings;
-    }
-
     final bytes = await file.readAsBytes();
     if (bytes.isEmpty) {
       warnings.add('$label image could not be read.');
       return warnings;
     }
-
     try {
       final image = await _decodeUiImage(bytes);
-      if (image.width >= image.height) {
-        warnings.add('$label image should be portrait-oriented.');
-      }
-      if (image.height < 900 || image.width < 500) {
-        warnings.add('$label image resolution is low.');
-      }
+      if (image.width >= image.height) warnings.add('$label image should be portrait-oriented.');
+      if (image.height < 900 || image.width < 500) warnings.add('$label image resolution is low.');
     } catch (_) {
       warnings.add('$label image could not be decoded.');
     }
-
     return warnings;
   }
 
   Future<void> _pickFrontImage() async {
     final XFile? image = await picker.pickImage(source: ImageSource.camera);
-    if (image == null) {
-      return;
-    }
-
-    final file = File(image.path);
-    final warnings = await _runLocalChecks(file, label: 'Front');
-
+    if (image == null) return;
+    final warnings = await _runLocalChecks(image, label: 'Front');
     setState(() {
-      frontImage = file;
+      frontImage = image;
       frontWarnings = warnings;
     });
   }
 
   Future<void> _pickSideImage() async {
     final XFile? image = await picker.pickImage(source: ImageSource.camera);
-    if (image == null) {
-      return;
-    }
-
-    final file = File(image.path);
-    final warnings = await _runLocalChecks(file, label: 'Side');
-
+    if (image == null) return;
+    final warnings = await _runLocalChecks(image, label: 'Side');
     setState(() {
-      sideImage = file;
+      sideImage = image;
       sideWarnings = warnings;
     });
   }
 
-  bool get _metadataIsPartialOrMissing {
-    return widget.heightCm == null ||
-        widget.weightKg == null ||
-        widget.ageYears == null ||
-        widget.sex == null;
-  }
+  bool get _metadataIsPartialOrMissing => widget.heightCm == null || widget.weightKg == null || widget.ageYears == null || widget.sex == null;
 
   void _submit() {
     if (frontImage == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please take a front photo first.'),
-          backgroundColor: Colors.red,
-        ),
+        const SnackBar(content: Text('Please take a front photo first.'), backgroundColor: Colors.red),
       );
       return;
     }
@@ -132,38 +100,32 @@ class _PhotoPageState extends State<PhotoPage> {
     );
   }
 
-  Widget _warningBox(List<String> warnings) {
-    if (warnings.isEmpty) {
-      return const SizedBox.shrink();
-    }
+  Widget _imagePreview(XFile? image) {
+    if (image == null) return const Icon(Icons.camera_alt, size: 80);
+    return FutureBuilder<Uint8List>(
+      future: image.readAsBytes(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        return Image.memory(snapshot.data!, fit: BoxFit.cover);
+      },
+    );
+  }
 
+  Widget _warningBox(List<String> warnings) {
+    if (warnings.isEmpty) return const SizedBox.shrink();
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.orange.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orange.shade200),
-      ),
+      decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.orange.shade200)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: warnings
-            .map(
-              (warning) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(
-                  '• $warning',
-                  style: TextStyle(color: Colors.orange.shade900),
-                ),
-              ),
-            )
-            .toList(),
+        children: warnings.map((warning) => Text('• $warning', style: TextStyle(color: Colors.orange.shade900))).toList(),
       ),
     );
   }
 
-  Widget _imageBox(String title, File? image, VoidCallback onTap, List<String> warnings) {
+  Widget _imageBox(String title, XFile? image, VoidCallback onTap, List<String> warnings) {
     return Card(
       child: SizedBox(
         width: 280,
@@ -171,22 +133,11 @@ class _PhotoPageState extends State<PhotoPage> {
           padding: const EdgeInsets.all(12),
           child: Column(
             children: [
-              Text(
-                title,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
+              Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
-              SizedBox(
-                height: 220,
-                child: image == null
-                    ? const Icon(Icons.camera_alt, size: 80)
-                    : Image.file(image, fit: BoxFit.cover),
-              ),
+              SizedBox(height: 220, child: _imagePreview(image)),
               const SizedBox(height: 10),
-              ElevatedButton(
-                onPressed: onTap,
-                child: Text(image == null ? 'Take Photo' : 'Retake Photo'),
-              ),
+              ElevatedButton(onPressed: onTap, child: Text(image == null ? 'Take Photo' : 'Retake Photo')),
               _warningBox(warnings),
             ],
           ),
@@ -200,44 +151,24 @@ class _PhotoPageState extends State<PhotoPage> {
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.amber.shade200),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(color: Colors.amber.shade900),
-      ),
+      decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amber.shade200)),
+      child: Text(text, style: TextStyle(color: Colors.amber.shade900)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Body Photos'),
-        backgroundColor: Colors.tealAccent,
-      ),
+      appBar: AppBar(title: const Text('Body Photos'), backgroundColor: Colors.tealAccent),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              const Text(
-                'Take a front and side photo.\nStand straight, keep your whole body visible, and use a plain background.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: Colors.grey),
-              ),
+              const Text('Take a front and side photo.\nStand straight, keep your whole body visible, and use a plain background.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: Colors.grey)),
               const SizedBox(height: 16),
-              if (_metadataIsPartialOrMissing)
-                _advisoryBanner(
-                  'You did not provide all optional data, so the app must estimate more. Accuracy may be lower.',
-                ),
-              if (sideImage == null)
-                _advisoryBanner(
-                  'Your side photo is optional, but the estimate is usually better when you provide one.',
-                ),
+              if (_metadataIsPartialOrMissing) _advisoryBanner('You did not provide all optional data, so the app must estimate more. Accuracy may be lower.'),
+              if (sideImage == null) _advisoryBanner('Your side photo is optional, but the estimate is usually better when you provide one.'),
               _imageBox('Front Body Picture', frontImage, _pickFrontImage, frontWarnings),
               const SizedBox(height: 20),
               _imageBox('Side Body Picture (optional)', sideImage, _pickSideImage, sideWarnings),
@@ -246,21 +177,12 @@ class _PhotoPageState extends State<PhotoPage> {
                 width: 280,
                 child: ElevatedButton(
                   onPressed: _submit,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.teal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    textStyle: const TextStyle(fontSize: 18),
-                  ),
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 16), textStyle: const TextStyle(fontSize: 18)),
                   child: const Text('Analyze Photos'),
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
-                'Detailed blur, lighting, and contrast checks are also run by the backend before prediction.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-                textAlign: TextAlign.center,
-              ),
+              const Text('Detailed blur, lighting, and contrast checks are run by the backend before prediction.', style: TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
             ],
           ),
         ),

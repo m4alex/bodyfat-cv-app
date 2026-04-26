@@ -1,10 +1,13 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
-import 'inference_api.dart';
+
+import 'inference_result.dart';
 
 class LocalTfliteInference {
   static const String manifestAsset = 'assets/ml/tflite_manifest.json';
@@ -27,8 +30,8 @@ class LocalTfliteInference {
   }
 
   Future<InferenceResult> predict({
-    required File frontImage,
-    File? sideImage,
+    required XFile frontImage,
+    XFile? sideImage,
     double? heightCm,
     double? weightKg,
     double? ageYears,
@@ -54,7 +57,7 @@ class LocalTfliteInference {
       stage2.allocateTensors();
 
       final stage1Inputs = _buildStage1Inputs(stage1, frontInput, sideInput, meta);
-      final stage1OutLen = (normalizerJson['target_names'] as List).length;
+      final stage1OutLen = _targetNames(normalizerJson).length;
       final stage1Output = List.generate(1, (_) => List.filled(stage1OutLen, 0.0));
       stage1.runForMultipleInputs(stage1Inputs, {0: stage1Output});
 
@@ -107,9 +110,10 @@ class LocalTfliteInference {
     List<double> meta,
   ) {
     final inputCount = interpreter.getInputTensors().length;
-    final inputs = <Object>[];
-    inputs.add(_shapeImageInput(interpreter.getInputTensor(0).shape, front));
-    inputs.add(_shapeImageInput(interpreter.getInputTensor(1).shape, side));
+    final inputs = <Object>[
+      _shapeImageInput(interpreter.getInputTensor(0).shape, front),
+      _shapeImageInput(interpreter.getInputTensor(1).shape, side),
+    ];
     if (inputCount >= 3) {
       inputs.add(_shapeMetaInput(interpreter.getInputTensor(2).shape, meta));
     }
@@ -117,34 +121,26 @@ class LocalTfliteInference {
   }
 
   Object _shapeImageInput(List<int> shape, List<List<List<double>>> chw) {
+    final h = chw[0].length;
+    final w = chw[0][0].length;
     if (shape.length == 4 && shape[1] == 2) {
-      return [chw]; // [1, 2, 224, 224]
+      return [chw];
     }
     if (shape.length == 4 && shape[3] == 2) {
-      final hwc = List.generate(224, (y) {
-        return List.generate(224, (x) => [chw[0][y][x], chw[1][y][x]]);
-      });
-      return [hwc]; // [1, 224, 224, 2]
+      final hwc = List.generate(h, (y) => List.generate(w, (x) => [chw[0][y][x], chw[1][y][x]]));
+      return [hwc];
     }
     return [chw];
   }
 
-  Object _shapeMetaInput(List<int> shape, List<double> meta) {
-    if (shape.length == 1) {
-      return meta;
-    }
-    return [meta];
-  }
+  Object _shapeMetaInput(List<int> shape, List<double> meta) => shape.length == 1 ? meta : [meta];
 
   Object _shapeStage2Input(Interpreter interpreter, List<double> vector) {
     final shape = interpreter.getInputTensor(0).shape;
-    if (shape.length == 1) {
-      return vector;
-    }
-    return [vector];
+    return shape.length == 1 ? vector : [vector];
   }
 
-  List<List<List<double>>> _preprocessImage(List<int> bytes) {
+  List<List<List<double>>> _preprocessImage(Uint8List bytes) {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) {
       throw StateError('Could not decode image for TFLite preprocessing.');
@@ -154,8 +150,7 @@ class LocalTfliteInference {
     for (var y = 0; y < 224; y++) {
       for (var x = 0; x < 224; x++) {
         final p = resized.getPixel(x, y);
-        final value = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).roundToDouble();
-        gray[y * 224 + x] = value;
+        gray[y * 224 + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).toDouble();
       }
     }
 
@@ -165,11 +160,10 @@ class LocalTfliteInference {
     if ((mask.length - positives) < positives) {
       mask = mask.map((v) => v > 0.5 ? 0.0 : 1.0).toList();
     }
-    mask = _morphClose(_morphOpen(mask, 224, 224), 224, 224);
 
-    final depthFlat = _distanceTransform(mask, 224, 224);
+    final depth = gray.map((v) => (v / 255.0).clamp(0.0, 1.0).toDouble()).toList();
     final mask2d = List.generate(224, (y) => List.generate(224, (x) => mask[y * 224 + x]));
-    final depth2d = List.generate(224, (y) => List.generate(224, (x) => depthFlat[y * 224 + x] * mask[y * 224 + x]));
+    final depth2d = List.generate(224, (y) => List.generate(224, (x) => depth[y * 224 + x] * mask[y * 224 + x]));
     return [mask2d, depth2d];
   }
 
@@ -204,82 +198,6 @@ class LocalTfliteInference {
     return threshold.toDouble();
   }
 
-  List<double> _morphOpen(List<double> input, int w, int h) => _dilate(_erode(input, w, h), w, h);
-  List<double> _morphClose(List<double> input, int w, int h) => _erode(_dilate(input, w, h), w, h);
-
-  List<double> _erode(List<double> input, int w, int h) {
-    final out = List<double>.filled(input.length, 0.0);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        var keep = true;
-        for (var dy = -2; dy <= 2 && keep; dy++) {
-          for (var dx = -2; dx <= 2; dx++) {
-            final xx = x + dx;
-            final yy = y + dy;
-            if (xx < 0 || xx >= w || yy < 0 || yy >= h || input[yy * w + xx] < 0.5) {
-              keep = false;
-              break;
-            }
-          }
-        }
-        out[y * w + x] = keep ? 1.0 : 0.0;
-      }
-    }
-    return out;
-  }
-
-  List<double> _dilate(List<double> input, int w, int h) {
-    final out = List<double>.filled(input.length, 0.0);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        var any = false;
-        for (var dy = -2; dy <= 2 && !any; dy++) {
-          for (var dx = -2; dx <= 2; dx++) {
-            final xx = x + dx;
-            final yy = y + dy;
-            if (xx >= 0 && xx < w && yy >= 0 && yy < h && input[yy * w + xx] > 0.5) {
-              any = true;
-              break;
-            }
-          }
-        }
-        out[y * w + x] = any ? 1.0 : 0.0;
-      }
-    }
-    return out;
-  }
-
-  List<double> _distanceTransform(List<double> mask, int w, int h) {
-    const inf = 1e9;
-    final dist = List<double>.filled(mask.length, inf);
-    for (var i = 0; i < mask.length; i++) {
-      if (mask[i] < 0.5) dist[i] = 0.0;
-    }
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        final i = y * w + x;
-        if (dist[i] == 0.0) continue;
-        if (x > 0) dist[i] = math.min(dist[i], dist[i - 1] + 1.0);
-        if (y > 0) dist[i] = math.min(dist[i], dist[i - w] + 1.0);
-        if (x > 0 && y > 0) dist[i] = math.min(dist[i], dist[i - w - 1] + 1.4142);
-        if (x + 1 < w && y > 0) dist[i] = math.min(dist[i], dist[i - w + 1] + 1.4142);
-      }
-    }
-    for (var y = h - 1; y >= 0; y--) {
-      for (var x = w - 1; x >= 0; x--) {
-        final i = y * w + x;
-        if (dist[i] == 0.0) continue;
-        if (x + 1 < w) dist[i] = math.min(dist[i], dist[i + 1] + 1.0);
-        if (y + 1 < h) dist[i] = math.min(dist[i], dist[i + w] + 1.0);
-        if (x + 1 < w && y + 1 < h) dist[i] = math.min(dist[i], dist[i + w + 1] + 1.4142);
-        if (x > 0 && y + 1 < h) dist[i] = math.min(dist[i], dist[i + w - 1] + 1.4142);
-      }
-    }
-    final maxVal = dist.where((v) => v.isFinite && v < inf).fold<double>(0.0, math.max);
-    if (maxVal <= 1e-8) return List<double>.filled(mask.length, 0.0);
-    return dist.map((v) => v >= inf ? 0.0 : (v / maxVal).clamp(0.0, 1.0).toDouble()).toList();
-  }
-
   List<double> _buildMetadata(double? h, double? w, double? age, String? sex) {
     final bmi = (h != null && h > 0 && w != null && w > 0) ? w / math.pow(h / 100.0, 2).toDouble() : null;
     return [
@@ -298,10 +216,21 @@ class LocalTfliteInference {
     return -1.0;
   }
 
+  List<String> _targetNames(Map<String, dynamic> j) =>
+      ((j['target_names'] ?? j['names']) as List).map((e) => e.toString()).toList();
+
+  List<double> _numList(Map<String, dynamic> j, List<String> keys, int length, double fallback) {
+    for (final key in keys) {
+      final value = j[key];
+      if (value is List) return value.map((e) => (e as num).toDouble()).toList();
+    }
+    return List<double>.filled(length, fallback);
+  }
+
   Map<String, double> _inverseNormalize(List<double> predNorm, Map<String, dynamic> normalizerJson) {
-    final names = (normalizerJson['target_names'] as List).map((e) => e.toString()).toList();
-    final means = (normalizerJson['means'] as List).map((e) => (e as num).toDouble()).toList();
-    final stds = (normalizerJson['stds'] as List).map((e) => (e as num).toDouble()).toList();
+    final names = _targetNames(normalizerJson);
+    final means = _numList(normalizerJson, ['means', 'mean'], names.length, 0.0);
+    final stds = _numList(normalizerJson, ['stds', 'std', 'scales', 'scale'], names.length, 1.0);
     final out = <String, double>{};
     for (var i = 0; i < names.length; i++) {
       out[names[i]] = predNorm[i] * stds[i] + means[i];
@@ -351,15 +280,16 @@ class LocalTfliteInference {
       'whr': waist.isFinite && hip.isFinite && hip > 0 ? waist / hip : double.nan,
       'whtr': waist.isFinite && height.isFinite && height > 0 ? waist / height : double.nan,
       'age': ageYears ?? double.nan,
+      'age_years': ageYears ?? double.nan,
       'sex_code': sexCode,
     };
   }
 
   List<double> _transformStage2(Map<String, double> features, Map<String, dynamic> preprocessorJson) {
     final names = (preprocessorJson['feature_names'] as List).map((e) => e.toString()).toList();
-    final medians = (preprocessorJson['medians'] as List).map((e) => (e as num).toDouble()).toList();
-    final means = (preprocessorJson['means'] as List).map((e) => (e as num).toDouble()).toList();
-    final stds = (preprocessorJson['stds'] as List).map((e) => (e as num).toDouble()).toList();
+    final medians = _numList(preprocessorJson, ['medians', 'median', 'fill_values'], names.length, 0.0);
+    final means = _numList(preprocessorJson, ['means', 'mean'], names.length, 0.0);
+    final stds = _numList(preprocessorJson, ['stds', 'std', 'scales', 'scale'], names.length, 1.0);
     final out = <double>[];
     for (var i = 0; i < names.length; i++) {
       final raw = features[names[i]];
