@@ -1,0 +1,85 @@
+{
+  "strategy": "aligned_to_bf_val_test_groups",
+  "train": {
+    "split": "train",
+    "count": 5420,
+    "num_groups": 4929,
+    "source_counts": {
+      "bodym": 1752,
+      "shapy_hbw": 20,
+      "shapy_model_agency": 973,
+      "zenodo_bodyfit": 2675
+    },
+    "per_target_counts": {
+      "chest": 5407,
+      "waist": 5416,
+      "hip": 5281,
+      "neck": 2695,
+      "abdomen": 2695,
+      "thigh": 4447
+    },
+    "per_target_mean": {
+      "chest": 98.45327758789062,
+      "waist": 120.91989135742188,
+      "hip": 134.71237182617188,
+      "neck": 62.07109069824219,
+      "abdomen": 145.1287841796875,
+      "thigh": 68.1556396484375
+    }
+  },
+  "val": {
+    "split": "val",
+    "count": 376,
+    "num_groups": 376,
+    "source_counts": {
+      "bodym": 376
+    },
+    "per_target_counts": {
+      "chest": 376,
+      "waist": 376,
+      "hip": 376,
+      "neck": 0,
+      "abdomen": 0,
+      "thigh": 376
+    },
+    "per_target_mean": {
+      "chest": 101.44955444335938,
+      "waist": 89.59065246582031,
+      "hip": 102.44683837890625,
+      "neck": NaN,
+      "abdomen": NaN,
+      "thigh": 53.9173698425293
+    }
+  },
+  "test": {
+    "split": "test",
+    "count": 376,
+    "num_groups": 376,
+    "source_counts": {
+      "bodym": 376
+    },
+    "per_target_counts": {
+      "chest": 376,
+      "waist": 376,
+      "hip": 376,
+      "neck": 0,
+      "abdomen": 0,
+      "thigh": 376
+    },
+    "per_target_mean": {
+      "chest": 101.21784973144531,
+      "waist": 89.2678451538086,
+      "hip": 102.17009735107422,
+      "neck": NaN,
+      "abdomen": NaN,
+      "thigh": 53.86333465576172
+    }
+  },
+  "group_overlap": {
+    "train_val": 0,
+    "train_test": 0,
+    "val_test": 0
+  },
+  "locked_bf_val_groups": 379,
+  "locked_bf_test_groups": 379
+}

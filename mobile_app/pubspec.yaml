@@ -1,0 +1,33 @@
+name: mobile_app
+description: Body fat estimation mobile app.
+publish_to: "none"
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  http: ^1.2.2
+  image: ^4.2.0
+  image_picker: ^1.2.0
+  tflite_flutter: ^0.11.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/ml/tflite_manifest.json
+    - assets/ml/stage1_measurement_model.tflite
+    - assets/ml/stage2_bf_model.tflite
+    - assets/ml/stage1_measurement_normalizer.json
+    - assets/ml/stage2_tabular_preprocessor.json

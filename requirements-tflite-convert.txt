@@ -1,0 +1,10 @@
+numpy==1.26.4
+tensorflow==2.15.0
+tf-keras==2.15.1
+onnx==1.19.1
+onnxruntime==1.23.0
+onnxsim==0.4.36
+onnxoptimizer==0.4.2
+onnx2tf
+opencv-python-headless==4.11.0.86
+requests==2.32.5

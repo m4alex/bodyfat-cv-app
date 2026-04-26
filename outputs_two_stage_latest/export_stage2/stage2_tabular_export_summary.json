@@ -1,0 +1,17 @@
+{
+  "model_kind": "stage2_tabular",
+  "checkpoint": "./outputs_two_stage_latest/checkpoints/stage2_bf_model.pt",
+  "torchscript": "outputs_two_stage_latest/export_stage2/stage2_tabular.torchscript.pt",
+  "onnx": "outputs_two_stage_latest/export_stage2/stage2_tabular.onnx",
+  "input_names": [
+    "features"
+  ],
+  "output_name": "body_fat_percent",
+  "inferred_or_used_num_targets": null,
+  "inferred_or_used_num_features": 12,
+  "inferred_or_used_meta_features": null,
+  "tflite_attempted": true,
+  "tflite_succeeded": false,
+  "tflite": null,
+  "message": "TFLite export failed after ONNX export: Command '['/home/tyo878/.conda/envs/seniorproject/bin/onnx2tf', '-i', 'outputs_two_stage_latest/export_stage2/stage2_tabular.onnx', '-o', 'outputs_two_stage_latest/export_stage2/saved_model_from_stage2_tabular']' returned non-zero exit status 1."
+}

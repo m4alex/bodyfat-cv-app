@@ -1,0 +1,19 @@
+{
+  "model_kind": "stage1_measurement",
+  "checkpoint": "./outputs_two_stage_latest/checkpoints/stage1_measurement_model.pt",
+  "torchscript": "outputs_two_stage_latest/export_stage1/stage1_measurement.torchscript.pt",
+  "onnx": "outputs_two_stage_latest/export_stage1/stage1_measurement.onnx",
+  "input_names": [
+    "front",
+    "side",
+    "meta"
+  ],
+  "output_name": "normalized_measurements",
+  "inferred_or_used_num_targets": 6,
+  "inferred_or_used_num_features": null,
+  "inferred_or_used_meta_features": 5,
+  "tflite_attempted": true,
+  "tflite_succeeded": false,
+  "tflite": null,
+  "message": "TFLite export failed after ONNX export: Command '['/home/tyo878/.conda/envs/seniorproject/bin/onnx2tf', '-i', 'outputs_two_stage_latest/export_stage1/stage1_measurement.onnx', '-o', 'outputs_two_stage_latest/export_stage1/saved_model_from_stage1_measurement']' returned non-zero exit status 1."
+}

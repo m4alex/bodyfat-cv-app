@@ -1,0 +1,8 @@
+{
+  "format": "two_stage_bodyfat_tflite_v1",
+  "stage1_model": "stage1_measurement_model.tflite",
+  "stage2_model": "stage2_bf_model.tflite",
+  "stage1_normalizer": "stage1_measurement_normalizer.json",
+  "stage2_preprocessor": "stage2_tabular_preprocessor.json",
+  "source_outputs_dir": "outputs_two_stage_latest"
+}
