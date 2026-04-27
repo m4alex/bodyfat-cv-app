@@ -1,85 +1,110 @@
 # Project Documentation — Body Fat Estimation System
 
 ## Project Overview
-This system provides an end-to-end solution for estimating body fat percentage using dual-view computer vision. It consists of a Flutter mobile application for image capture and a PyTorch-based deep learning backend for processing and inference.
+This system provides a high-fidelity computer vision system designed to estimate Body Fat Percentage (BF%) through a private, multi-stage inference pipeline. Unlike traditional models that attempt direct image-to-BF% regression, this system utilizes an intermediate anthropometric stage to enhance interpretability and accuracy. By performing inference locally on the device.
 
 ---
 
-## Mobile Application Architecture
-The frontend is built using Flutter to ensure cross-platform compatibility and a responsive user experience.
+## System Architecture
 
-### User Workflow
-- **Entry Point** — The application launches into a `StartPage` with a clear call-to-action button.
-- **Navigation** — Clicking "Click to Continue" pushes the `PhotoPage` onto the navigator stack.
-- **Image Selection** — Users provide two distinct perspectives of their body to satisfy the model's multi-view requirements.
+**Input Tensor Specification**
 
-### Code Implementation — Image Picking
-The `PhotoPage` uses the `image_picker` package to handle camera and gallery interactions.
+The model consumes a multi-channel tensor representing orthogonal views of the subject:
+- **Format**: $224$ x $224$ x $2$
+- **Channel 1**: Front-facing binary silhouette.
+- **Channel 2**: Side-facing binary silhouette.
 
-```dart
-// Example of the dual-source picking logic
-Future<void> pickFrontImage() async {
-  final XFile? image = await picker.pickImage(source: ImageSource.camera);
-  if (image != null) {
-    setState(() {
-      frontImage = File(image.path);
-    });
-  }
-}
-```
 
-- **State management** - The UI updates dynamically using `setState` once an image is selected
+**Image Preprocessing: Otsu’s Thresholding**
 
-- **Visual feedback** - The `imageBox` widget displays a camera icon as a placeholder and switches to the actual image preview once the file is available.
+To isolate the subject from the background, we implement Otsu’s Method, which iterates through all possible threshold values $t$ to minimize the within-class variance, defined as a weighted sum of variances of the two classes:
+
+$$\sigma^2_w(t) = \omega_0(t)\sigma^2_0(t) + \omega_1(t)\sigma^2_1(t)$$
+
+This ensures the binary masks are robust against varying lighting conditions during the silhouette extraction phase.
+
+
+**Loss Function Logic**
+
+We utilize $L1$ Loss (Mean Absolute Error) for the regression objective:
+
+$$\text{MAE} = \frac{1}{n} \sum_{i=1}^{n} |y_i - \hat{y}_i|$$
+
+Optimization Choice: Unlike $L2$ (MSE), which penalizes outliers quadratically ($x^2$), $L1$ is more robust to "noisy" anthropometric data points. In body fat estimation, biological outliers (e.g., extreme bodybuilding or rare pathologies) could otherwise disproportionately skew the gradient updates.
 
 ---
-## Preprocessing Pipeline
 
-Raw images are transformed into standardized silhouettes before being passed to the neural network.
+## Data Engineering & Management
 
-**Computer Vision Logic**
-- **Grayscale Conversion** - Reduces the input from three color channels to one to simplify feature extraction.
-- **Otsu Threshholding** - Automatically determines the optimal pixel intensity to separate the subject from the background.
-- **Input Resolution** - All images are resized to a $224 * 224$ matrix using area-based interpolation.
+**The 'Teacher-Student' Framework**
+- **Datasets**: `bodym`, `visualbmi`, `hf_body_measurements`, and `shapy_model_agency`.
+- **The Teacher**: A tabular MLP regressor trained on high-fidelity anthropometric measurements (waist, hip, chest circumferences) from the `bodym` dataset.
+- **Pseudo-Labeling**: The Teacher predicts BF% for image records that lack ground-truth labels.
+- **The Student**: Our CV model is then trained on these pseudo-labels, effectively learning the underlying latent relationship between body shape and fat percentage.
 
-**Code Implmentation - Channel Stacking**
-The model expects a two-channel input consisting of a silhouette and a depth map.
-
-```Python
-def make_two_channel_input(mask):
-    sil = mask
-    depth = mask  # Placeholder for future depth estimation
-    stacked = np.stack([sil, depth], axis=0)
-    return stacked.astype(np.float32)
-```
-- **Multi-Channel Tensors** - The `np.stack` operation creates a shape of $(2, 224, 224)$ which mathces the models expected input dimensions.
----
+--- 
 
 ## Neural Network Architecture
-**Shared Encoder**
-The `SharedEncoder` class extracts high-level spatial features through successive convolutional layers.
-- **Convolutional Layers** - Three layers increase the channel depth from $2$ to $64$.
-- **Spatial reduction** - Max-pooling layers reduce the resolution to $28 * 28$ while retaining critical features.
-- **Feature Embedding** - A final linear layer flattens the output into a $128$-dimensional vector.
 
-**Regression Model**
-The `BFRegressionModel` acts as the brain of the system by merging the two perspectives.
-
-```Python
-def forward(self, front, side):
-    f_embed = self.encoder(front)
-    s_embed = self.encoder(side)
-    x = torch.cat([f_embed, s_embed], dim=1) # Combine views
-    x = torch.relu(self.fc1(x))
-    x = self.dropout(x)
-    return self.fc_out(torch.relu(self.fc2(x)))
+``` Snippet
+graph TD
+    A[Front Silhouette 224x224] --> C[Shared MBConv Encoder]
+    B[Side Silhouette 224x224] --> C
+    C --> D[Latent Feature Vector]
+    D --> E[MLP Regression Head]
+    E --> F[Estimated BF%]
 ```
-- **Feature Concatenation** - Combining the 128-dimensional vectors results in a 256-dimensional input for the regression head.
-- **Regularzation** - A 15% dropout rate is applied during training to prevent the model from overfitting on specific pixel patterns.
----
+**Stage 1**: Shared Encoder (MBConv)
+The encoder utilizes Mobile Inverted Bottleneck Convolution (MBConv) blocks. These blocks use depthwise separable convolutions to reduce parameters and FLOPs significantly without sacrificing accuracy.
 
-## Training and Optimization 
-The model is trained to minimize the difference between the predicted and actual body fat percentages.
-- **Objective Function** - The system uses `L1Loss` (Mean Absolute Error) to measure performance in units of percentage points.
-- **Optimization** - The Adam optimizer updates the model weights with a learning rate of $0.001$.
-- **Artifact Generation** - After training, the state dictionary is saved as a `.pt` file which is later loaded by the inference script.
+- Why MBConv? It is optimized for mobile hardware (NPU/GPU) via TFLite, enabling real-time inference on-device.
+
+**Stage 2**: Regression Head (MLP)
+
+The latent features are passed to a Multi-Layer Perceptron:
+
+- **Layers**: Fully connected layers with ReLU activations.
+
+- **Regularization**: A 15% Dropout rate is applied to prevent overfitting to specific body types in the training set.
+
+---
+## Robustness & Validation
+
+To ensure the model generalizes across diverse human phenotypes, we implement 5-Fold Grouped Cross-Validation. This ensures that multiple images of the same subject are never split between the training and validation sets, preventing "Data Leakage."
+
+**Statistical Stability Seeds**:
+To demonstrate the reproducibility of our results, we report the mean and standard deviation across five distinct random seeds:
+- `Seeds: [42, 52, 62, 72, 82]`
+
+---
+## The Deployment Pipeline
+
+The project bridges the gap between Python-heavy research and cross-platform mobile deployment through a rigorous conversion workflow:
+
+- **PyTorch**: Initial model training and hyperparameter tuning.
+
+- **ONNX**: Exporting to the Open Neural Network Exchange format for interoperability.
+
+- **TF SavedModel**: Conversion to TensorFlow format.
+
+- **TFLite**: Final quantization and optimization for edge deployment.
+
+**Hybrid Architecture**
+
+- **Android/iOS**: Native TFLite via FFI for low-latency, offline inference.
+
+- **Flutter Web**: Python-based FastAPI fallback, where the silhouette is sent to a secure endpoint for processing.
+
+  ---
+
+## Privacy & Ethical design
+
+The system enforces privacy through a strict local-to-cloud pipeline:
+
+- **Local Pre-processing**: The initial background isolation and silhouette extraction occur entirely on the Edge Device (Mobile/Browser).
+
+- **Identity Masking**: Only binary masks (silhouettes) are used for inference. By stripping away texture, color, and high-frequency facial details, the system effectively anonymizes the user before the data even reaches the shared encoder.
+
+- **Inference Isolation**: In the mobile deployment, the TFLite model runs in a sandboxed environment without requiring an active internet connection, ensuring that sensitive biometric data remains under the user's physical control.
+  
+
