@@ -372,6 +372,11 @@ source ~/.bashrc
 
 flutter --version
 flutter config --enable-web
+```
+
+Retreive doctor if need be to figure out if any issues exist
+
+```bash
 flutter doctor
 ```
 
