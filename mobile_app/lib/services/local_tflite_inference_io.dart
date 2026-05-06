@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -17,6 +18,9 @@ class LocalTfliteInference {
   static const String stage2PreprocessorAsset = 'assets/ml/stage2_tabular_preprocessor.json';
 
   Future<bool> isAvailable() async {
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      return false;
+    }
     try {
       await rootBundle.loadString(manifestAsset);
       await rootBundle.load(stage1ModelAsset);
@@ -38,7 +42,7 @@ class LocalTfliteInference {
     String? sex,
   }) async {
     if (!await isAvailable()) {
-      throw StateError('TFLite assets are not bundled.');
+      throw StateError('TFLite assets are not bundled for this platform.');
     }
 
     final normalizerJson = jsonDecode(await rootBundle.loadString(stage1NormalizerAsset)) as Map<String, dynamic>;
@@ -49,19 +53,25 @@ class LocalTfliteInference {
     final sideInput = sideImage == null ? frontInput : _preprocessImage(await sideImage.readAsBytes());
     final meta = _buildMetadata(heightCm, weightKg, ageYears, sex);
 
-    final stage1 = await Interpreter.fromAsset(stage1ModelAsset);
-    final stage2 = await Interpreter.fromAsset(stage2ModelAsset);
+    final options = InterpreterOptions()..threads = math.min(4, math.max(1, Platform.numberOfProcessors));
+    final stage1 = await Interpreter.fromAsset(stage1ModelAsset, options: options);
+    final stage2 = await Interpreter.fromAsset(stage2ModelAsset, options: options);
 
     try {
       stage1.allocateTensors();
       stage2.allocateTensors();
 
       final stage1Inputs = _buildStage1Inputs(stage1, frontInput, sideInput, meta);
-      final stage1OutLen = _targetNames(normalizerJson).length;
-      final stage1Output = List.generate(1, (_) => List.filled(stage1OutLen, 0.0));
+      final stage1Output = _zerosLikeTensor(stage1.getOutputTensor(0).shape);
       stage1.runForMultipleInputs(stage1Inputs, {0: stage1Output});
 
-      final measurements = _inverseNormalize(stage1Output[0], normalizerJson);
+      final stage1Flat = _flattenTensor(stage1Output);
+      final stage1OutLen = _targetNames(normalizerJson).length;
+      if (stage1Flat.length < stage1OutLen) {
+        throw StateError('Stage-1 TFLite output had ${stage1Flat.length} values, expected at least $stage1OutLen.');
+      }
+
+      final measurements = _inverseNormalize(stage1Flat.take(stage1OutLen).toList(), normalizerJson);
       final cleanedMeasurements = _sanitizeMeasurements(
         measurements,
         fallbackHeightCm: heightCm,
@@ -75,8 +85,12 @@ class LocalTfliteInference {
       );
       final stage2Vector = _transformStage2(stage2Features, preprocessorJson);
       final stage2Input = _shapeStage2Input(stage2, stage2Vector);
-      final stage2Output = List.generate(1, (_) => List.filled(1, 0.0));
+      final stage2Output = _zerosLikeTensor(stage2.getOutputTensor(0).shape);
       stage2.run(stage2Input, stage2Output);
+      final stage2Flat = _flattenTensor(stage2Output);
+      if (stage2Flat.isEmpty) {
+        throw StateError('Stage-2 TFLite output was empty.');
+      }
 
       final warnings = <String>[];
       if (usedSideFallback) {
@@ -88,7 +102,7 @@ class LocalTfliteInference {
       warnings.add('On-device TFLite inference was used.');
 
       return InferenceResult(
-        bodyFatPercent: (stage2Output[0][0] as num).toDouble(),
+        bodyFatPercent: stage2Flat.first,
         predictedMeasurements: cleanedMeasurements.map((k, v) => MapEntry(k, v.isFinite ? v : null)),
         stage2Features: stage2Features.map((k, v) => MapEntry(k, v.isFinite ? v : null)),
         qualityReport: const {'source': 'local_tflite'},
@@ -109,15 +123,14 @@ class LocalTfliteInference {
     List<List<List<double>>> side,
     List<double> meta,
   ) {
-    final inputCount = interpreter.getInputTensors().length;
-    final inputs = <Object>[
+    final imageInputs = <Object>[
       _shapeImageInput(interpreter.getInputTensor(0).shape, front),
       _shapeImageInput(interpreter.getInputTensor(1).shape, side),
     ];
-    if (inputCount >= 3) {
-      inputs.add(_shapeMetaInput(interpreter.getInputTensor(2).shape, meta));
+    if (interpreter.getInputTensors().length >= 3) {
+      imageInputs.add(_shapeMetaInput(interpreter.getInputTensor(2).shape, meta));
     }
-    return inputs;
+    return imageInputs;
   }
 
   Object _shapeImageInput(List<int> shape, List<List<List<double>>> chw) {
@@ -130,6 +143,9 @@ class LocalTfliteInference {
       final hwc = List.generate(h, (y) => List.generate(w, (x) => [chw[0][y][x], chw[1][y][x]]));
       return [hwc];
     }
+    if (shape.length == 3 && shape[0] == 2) {
+      return chw;
+    }
     return [chw];
   }
 
@@ -140,31 +156,174 @@ class LocalTfliteInference {
     return shape.length == 1 ? vector : [vector];
   }
 
+  Object _zerosLikeTensor(List<int> shape) {
+    final cleanShape = shape.map((d) => d <= 0 ? 1 : d).toList();
+    final count = cleanShape.fold<int>(1, (a, b) => a * b);
+    return List<double>.filled(count, 0.0).reshape(cleanShape);
+  }
+
+  List<double> _flattenTensor(Object? value) {
+    final out = <double>[];
+    void visit(Object? item) {
+      if (item is num) {
+        out.add(item.toDouble());
+      } else if (item is List) {
+        for (final child in item) {
+          visit(child);
+        }
+      }
+    }
+
+    visit(value);
+    return out;
+  }
+
   List<List<List<double>>> _preprocessImage(Uint8List bytes) {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) {
       throw StateError('Could not decode image for TFLite preprocessing.');
     }
-    final resized = img.copyResize(decoded, width: 224, height: 224, interpolation: img.Interpolation.average);
+    final oriented = img.bakeOrientation(decoded);
+    final resized = img.copyResize(oriented, width: 224, height: 224, interpolation: img.Interpolation.average);
     final gray = List<double>.filled(224 * 224, 0.0);
     for (var y = 0; y < 224; y++) {
       for (var x = 0; x < 224; x++) {
         final p = resized.getPixel(x, y);
-        gray[y * 224 + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).toDouble();
+        gray[y * 224 + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).toDouble().clamp(0.0, 255.0).toDouble();
       }
     }
 
-    final threshold = _otsuThreshold(gray);
-    var mask = gray.map((v) => v > threshold ? 1.0 : 0.0).toList();
+    final blurred = _gaussianBlur5x5(gray, 224, 224);
+    final threshold = _otsuThreshold(blurred);
+    var mask = blurred.map((v) => v > threshold ? 1.0 : 0.0).toList();
     final positives = mask.where((v) => v > 0.5).length;
     if ((mask.length - positives) < positives) {
       mask = mask.map((v) => v > 0.5 ? 0.0 : 1.0).toList();
     }
 
-    final depth = gray.map((v) => (v / 255.0).clamp(0.0, 1.0).toDouble()).toList();
+    mask = _morphClose(_morphOpen(mask, 224, 224, radius: 2), 224, 224, radius: 2);
+    final depth = _distanceTransform(mask, 224, 224);
     final mask2d = List.generate(224, (y) => List.generate(224, (x) => mask[y * 224 + x]));
     final depth2d = List.generate(224, (y) => List.generate(224, (x) => depth[y * 224 + x] * mask[y * 224 + x]));
     return [mask2d, depth2d];
+  }
+
+  List<double> _gaussianBlur5x5(List<double> src, int width, int height) {
+    const kernel = [1.0, 4.0, 6.0, 4.0, 1.0];
+    final tmp = List<double>.filled(src.length, 0.0);
+    final dst = List<double>.filled(src.length, 0.0);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        var sum = 0.0;
+        var weight = 0.0;
+        for (var k = -2; k <= 2; k++) {
+          final xx = (x + k).clamp(0, width - 1).toInt();
+          final w = kernel[k + 2];
+          sum += src[y * width + xx] * w;
+          weight += w;
+        }
+        tmp[y * width + x] = sum / weight;
+      }
+    }
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        var sum = 0.0;
+        var weight = 0.0;
+        for (var k = -2; k <= 2; k++) {
+          final yy = (y + k).clamp(0, height - 1).toInt();
+          final w = kernel[k + 2];
+          sum += tmp[yy * width + x] * w;
+          weight += w;
+        }
+        dst[y * width + x] = sum / weight;
+      }
+    }
+    return dst;
+  }
+
+  List<double> _erode(List<double> src, int width, int height, {required int radius}) {
+    final dst = List<double>.filled(src.length, 0.0);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        var keep = true;
+        for (var yy = math.max(0, y - radius); yy <= math.min(height - 1, y + radius) && keep; yy++) {
+          for (var xx = math.max(0, x - radius); xx <= math.min(width - 1, x + radius); xx++) {
+            if (src[yy * width + xx] <= 0.5) {
+              keep = false;
+              break;
+            }
+          }
+        }
+        dst[y * width + x] = keep ? 1.0 : 0.0;
+      }
+    }
+    return dst;
+  }
+
+  List<double> _dilate(List<double> src, int width, int height, {required int radius}) {
+    final dst = List<double>.filled(src.length, 0.0);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        var any = false;
+        for (var yy = math.max(0, y - radius); yy <= math.min(height - 1, y + radius) && !any; yy++) {
+          for (var xx = math.max(0, x - radius); xx <= math.min(width - 1, x + radius); xx++) {
+            if (src[yy * width + xx] > 0.5) {
+              any = true;
+              break;
+            }
+          }
+        }
+        dst[y * width + x] = any ? 1.0 : 0.0;
+      }
+    }
+    return dst;
+  }
+
+  List<double> _morphOpen(List<double> src, int width, int height, {required int radius}) =>
+      _dilate(_erode(src, width, height, radius: radius), width, height, radius: radius);
+
+  List<double> _morphClose(List<double> src, int width, int height, {required int radius}) =>
+      _erode(_dilate(src, width, height, radius: radius), width, height, radius: radius);
+
+  List<double> _distanceTransform(List<double> mask, int width, int height) {
+    const inf = 1.0e9;
+    const diag = 1.41421356237;
+    final dist = List<double>.generate(mask.length, (i) => mask[i] > 0.5 ? inf : 0.0);
+
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final idx = y * width + x;
+        if (dist[idx] == 0.0) continue;
+        var best = dist[idx];
+        if (x > 0) best = math.min(best, dist[idx - 1] + 1.0);
+        if (y > 0) best = math.min(best, dist[idx - width] + 1.0);
+        if (x > 0 && y > 0) best = math.min(best, dist[idx - width - 1] + diag);
+        if (x < width - 1 && y > 0) best = math.min(best, dist[idx - width + 1] + diag);
+        dist[idx] = best;
+      }
+    }
+
+    var maxDist = 0.0;
+    for (var y = height - 1; y >= 0; y--) {
+      for (var x = width - 1; x >= 0; x--) {
+        final idx = y * width + x;
+        if (dist[idx] == 0.0) continue;
+        var best = dist[idx];
+        if (x < width - 1) best = math.min(best, dist[idx + 1] + 1.0);
+        if (y < height - 1) best = math.min(best, dist[idx + width] + 1.0);
+        if (x < width - 1 && y < height - 1) best = math.min(best, dist[idx + width + 1] + diag);
+        if (x > 0 && y < height - 1) best = math.min(best, dist[idx + width - 1] + diag);
+        dist[idx] = best;
+        if (best.isFinite && best > maxDist && mask[idx] > 0.5) {
+          maxDist = best;
+        }
+      }
+    }
+
+    if (maxDist <= 0.0) {
+      return List<double>.filled(mask.length, 0.0);
+    }
+    return List<double>.generate(mask.length, (i) => mask[i] > 0.5 ? (dist[i] / maxDist).clamp(0.0, 1.0).toDouble() : 0.0);
   }
 
   double _otsuThreshold(List<double> gray) {
@@ -266,7 +425,9 @@ class LocalTfliteInference {
     final weight = m['weight'] ?? double.nan;
     final waist = m['waist'] ?? double.nan;
     final hip = m['hip'] ?? double.nan;
-    final bmi = height.isFinite && weight.isFinite && height > 0 ? weight / math.pow(height / 100.0, 2).toDouble() : double.nan;
+    final bmi = height.isFinite && weight.isFinite && height > 0 ? (weight / math.pow(height / 100.0, 2).toDouble()).clamp(10.0, 80.0).toDouble() : double.nan;
+    final whr = waist.isFinite && hip.isFinite && hip > 0 ? (waist / hip).clamp(0.5, 2.0).toDouble() : double.nan;
+    final whtr = waist.isFinite && height.isFinite && height > 0 ? (waist / height).clamp(0.2, 1.5).toDouble() : double.nan;
     return {
       'height': height,
       'weight': weight,
@@ -277,8 +438,8 @@ class LocalTfliteInference {
       'neck': m['neck'] ?? double.nan,
       'abdomen': m['abdomen'] ?? double.nan,
       'thigh': m['thigh'] ?? double.nan,
-      'whr': waist.isFinite && hip.isFinite && hip > 0 ? waist / hip : double.nan,
-      'whtr': waist.isFinite && height.isFinite && height > 0 ? waist / height : double.nan,
+      'whr': whr,
+      'whtr': whtr,
       'age': ageYears ?? double.nan,
       'age_years': ageYears ?? double.nan,
       'sex_code': sexCode,

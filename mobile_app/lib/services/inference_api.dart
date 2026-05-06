@@ -10,13 +10,21 @@ import 'local_tflite_inference_stub.dart'
 class InferenceApi {
   final String endpoint;
   final bool preferLocalTflite;
+  final bool requireLocalTflite;
 
   const InferenceApi({
     this.endpoint = const String.fromEnvironment(
       'BF_API_URL',
       defaultValue: 'http://localhost:8000/predict',
     ),
-    this.preferLocalTflite = true,
+    this.preferLocalTflite = const bool.fromEnvironment(
+      'BF_USE_TFLITE',
+      defaultValue: true,
+    ),
+    this.requireLocalTflite = const bool.fromEnvironment(
+      'BF_REQUIRE_TFLITE',
+      defaultValue: false,
+    ),
   });
 
   Future<InferenceResult> predict({
@@ -40,8 +48,20 @@ class InferenceApi {
             sex: sex,
           );
         }
-      } catch (_) {
-        // Web and any local TFLite failure fall back to the backend.
+        if (requireLocalTflite) {
+          throw StateError(
+            'TFLite was required, but one or more model assets were not bundled. '
+            'Run tools/copy_tflite_assets.py, then flutter clean and flutter pub get.',
+          );
+        }
+      } catch (error) {
+        if (requireLocalTflite) {
+          throw StateError('TFLite inference was required but failed: $error');
+        }
+        // Note to people testing:
+        // Non-mobile platforms and local TFLite failures fall back to the backend.
+        // Use --dart-define=BF_REQUIRE_TFLITE=true during Android/iOS testing to
+        // This makes local failures visible instead of silently using the backend.
       }
     }
 
