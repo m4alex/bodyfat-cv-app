@@ -295,20 +295,55 @@ python tools/copy_tflite_assets.py \
 
 ---
 
-## 7. Test exported model behavior
+## 7. Test exported model behavior (Note: Modified this, someone check this section and remove this note from the section)
 
 At minimum, compare these outputs on the same images and metadata:
 
 1. PyTorch terminal inference using `run_inference.py`.
-2. Backend inference using `frontend_api_server.py`.
-3. Flutter Web inference through backend fallback.
-4. Android/iOS TFLite inference on-device.
+2. A side-by-side PyTorch-vs-TFLite numerical comparison using `tools/compare_pytorch_tflite.py`.
+3. Backend inference using `frontend_api_server.py`.
+4. Flutter Web inference through backend fallback.
+5. Android/iOS TFLite inference on-device.
 
 Expected behavior:
 
 - PyTorch and backend should match closely because the backend uses the PyTorch checkpoints.
-- TFLite should be close but may drift slightly due to conversion and preprocessing differences.
-- Large differences usually indicate a preprocessing mismatch, input shape mismatch, or normalizer/preprocessor JSON mismatch.
+- PyTorch-vs-TFLite should match closely when both paths use the same Python preprocessing.
+- Android/iOS TFLite should be close, but may drift slightly because the Dart preprocessing reimplements the Python OpenCV preprocessing.
+- Large differences usually indicate a preprocessing mismatch, input shape mismatch, output shape mismatch, wrong asset version, or normalizer/preprocessor JSON mismatch.
+
+### PyTorch-vs-TFLite numerical comparison
+
+Use this after exporting both `.tflite` files and copying assets into Flutter. The comparison script isolates model-conversion drift because it runs PyTorch and TFLite on the same Python-created tensors.
+
+```bash
+python tools/compare_pytorch_tflite.py   --outputs_dir ./outputs_two_stage_latest   --stage1_tflite ./outputs_two_stage_latest/export_stage1/stage1_measurement.tflite   --stage2_tflite ./outputs_two_stage_latest/export_stage2/stage2_tabular.tflite   --front ./inference_images/front1.jpeg   --side ./inference_images/side1.jpeg   --height_cm 175   --weight_kg 75   --age_years 21   --sex male   --out_dir ./outputs_two_stage_latest/artifacts/tflite_comparison
+```
+
+The script writes:
+
+- `outputs_two_stage_latest/artifacts/tflite_comparison/pytorch_vs_tflite_comparison.json`
+- `outputs_two_stage_latest/artifacts/tflite_comparison/pytorch_vs_tflite_measurements.csv`
+
+Document the result by recording:
+
+- command used
+- date and git commit hash
+- exported model paths
+- normalizer/preprocessor JSON paths
+- front/side image paths
+- metadata values
+- `stage1_normalized_max_abs_diff`
+- `stage2_input_vector_max_abs_diff`
+- `pytorch_final_bf_percent`
+- `tflite_final_bf_percent`
+- `final_abs_diff_bf_points`
+
+A practical acceptance rule for the conversion-only test is:
+
+- Stage 2 conversion-only difference should be very small, usually under `0.05` BF percentage points.
+- Full two-stage PyTorch-vs-TFLite difference should usually be under `0.25` BF percentage points when using the same Python preprocessing.
+- Android/iOS app differences can be larger if the Dart preprocessing does not exactly match OpenCV. If mobile differs by more than about `1.0` BF point from the Python TFLite comparison, investigate preprocessing first.
 
 ---
 
@@ -401,4 +436,139 @@ Forward both ports:
 
 ## 10. Run Flutter on Android/iOS
 
-(Someone else add this section who can test it easily)
+(Someone test the info in this section, I don't have an emulator or know how to set it up so someone else verify the info here and make modifications to this section if needed.)
+
+Flutter Web uses the backend fallback. Android and iOS are the platforms that should use the bundled TFLite assets through `tflite_flutter`.
+
+Before running on a phone or emulator, copy the latest model assets into the app:
+
+```bash
+python tools/copy_tflite_assets.py   --outputs_dir ./outputs_two_stage_latest   --flutter_app ./mobile_app   --stage1_tflite ./outputs_two_stage_latest/export_stage1/stage1_measurement.tflite   --stage2_tflite ./outputs_two_stage_latest/export_stage2/stage2_tabular.tflite
+```
+
+Then check that these files exist:
+
+```bash
+ls -lh mobile_app/assets/ml/
+```
+
+Expected files:
+
+- `tflite_manifest.json`
+- `stage1_measurement_model.tflite`
+- `stage2_bf_model.tflite`
+- `stage1_measurement_normalizer.json`
+- `stage2_tabular_preprocessor.json`
+
+### Android setup
+
+Android can be run from Windows, macOS, Linux, or Codespaces if the Android SDK and a device/emulator are available.
+
+```bash
+cd mobile_app
+flutter clean
+flutter pub get
+flutter doctor -v
+flutter devices
+```
+
+If `flutter doctor` says the Android toolchain is missing, install Android Studio or the Android command-line tools, then accept licenses:
+
+```bash
+flutter doctor --android-licenses
+```
+
+Run on Android with TFLite required:
+
+```bash
+flutter run -d <ANDROID_DEVICE_ID>   --dart-define=BF_USE_TFLITE=true   --dart-define=BF_REQUIRE_TFLITE=true
+```
+
+Use this for a release-like test:
+
+```bash
+flutter run -d <ANDROID_DEVICE_ID> --release   --dart-define=BF_USE_TFLITE=true   --dart-define=BF_REQUIRE_TFLITE=true
+```
+
+If the app fails with `TFLite inference was required but failed`, do not switch to backend yet. Fix the local TFLite issue first. Common causes are missing assets, stale assets, wrong output tensor shape, Android ABI/device mismatch, or Dart preprocessing producing invalid tensors.
+
+### iOS setup
+
+iOS requires macOS with Xcode. A Windows/Linux/Codespaces machine cannot build or run the iOS target directly.
+
+```bash
+cd mobile_app
+flutter clean
+flutter pub get
+cd ios
+pod install
+cd ..
+flutter doctor -v
+flutter devices
+```
+
+Open the iOS project when signing needs to be configured:
+
+```bash
+open ios/Runner.xcworkspace
+```
+
+In Xcode:
+
+1. Select `Runner`.
+2. Open `Signing & Capabilities`.
+3. Select the development team.
+4. Confirm the bundle identifier is unique.
+5. Select the iPhone or simulator.
+6. Run once from Xcode if signing/trust prompts appear.
+
+Run from terminal after signing is configured:
+
+```bash
+flutter run -d <IOS_DEVICE_ID>   --dart-define=BF_USE_TFLITE=true   --dart-define=BF_REQUIRE_TFLITE=true
+```
+
+Use this for a release-like device test:
+
+```bash
+flutter run -d <IOS_DEVICE_ID> --release   --dart-define=BF_USE_TFLITE=true   --dart-define=BF_REQUIRE_TFLITE=true
+```
+
+### Confirm that the app actually used TFLite
+
+After running inference in the app, the Results screen should show:
+
+```text
+Inference completed • local_tflite
+```
+
+or a warning containing:
+
+```text
+On-device TFLite inference was used.
+```
+
+If it shows `backend`, then the app did not use local TFLite. Re-run with:
+
+```bash
+--dart-define=BF_REQUIRE_TFLITE=true
+```
+
+That forces the app to fail loudly instead of silently falling back to the backend.
+
+### Android/iOS test checklist
+
+For each run, document:
+
+- platform: Android or iOS
+- physical device or emulator/simulator
+- OS version
+- Flutter version from `flutter --version`
+- command used
+- git commit hash
+- asset file sizes from `ls -lh mobile_app/assets/ml/`
+- input metadata
+- whether front and side photos were both provided
+- displayed inference source
+- predicted BF%
+- any warnings shown by the app
