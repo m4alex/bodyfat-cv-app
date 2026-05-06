@@ -60,8 +60,7 @@ class InferenceApi {
         }
         // Note to people testing:
         // Non-mobile platforms and local TFLite failures fall back to the backend.
-        // Use --dart-define=BF_REQUIRE_TFLITE=true during Android/iOS testing to
-        // This makes local failures visible instead of silently using the backend.
+        // Use --dart-define=BF_REQUIRE_TFLITE=true during Android/iOS testing to make the local failures visible instead of silently using the backend.
       }
     }
 
