@@ -55,9 +55,10 @@ class _PhotoPageState extends State<PhotoPage> {
     return warnings;
   }
 
-  Future<void> _pickFrontImage() async {
-    final XFile? image = await picker.pickImage(source: ImageSource.camera);
+  Future<void> _pickFrontImage(ImageSource source) async {
+    final XFile? image = await picker.pickImage(source: source);
     if (image == null) return;
+
     final warnings = await _runLocalChecks(image, label: 'Front');
     setState(() {
       frontImage = image;
@@ -65,9 +66,10 @@ class _PhotoPageState extends State<PhotoPage> {
     });
   }
 
-  Future<void> _pickSideImage() async {
-    final XFile? image = await picker.pickImage(source: ImageSource.camera);
+  Future<void> _pickSideImage(ImageSource source) async {
+    final XFile? image = await picker.pickImage(source: source);
     if (image == null) return;
+
     final warnings = await _runLocalChecks(image, label: 'Side');
     setState(() {
       sideImage = image;
@@ -125,7 +127,7 @@ class _PhotoPageState extends State<PhotoPage> {
     );
   }
 
-  Widget _imageBox(String title, XFile? image, VoidCallback onTap, List<String> warnings) {
+  Widget _imageBox(String title, XFile? image, VoidCallback onCameraTap, VoidCallback onGalleryTap, List<String> warnings) {
     return Card(
       child: SizedBox(
         width: 280,
@@ -137,8 +139,25 @@ class _PhotoPageState extends State<PhotoPage> {
               const SizedBox(height: 10),
               SizedBox(height: 220, child: _imagePreview(image)),
               const SizedBox(height: 10),
-              ElevatedButton(onPressed: onTap, child: Text(image == null ? 'Take Photo' : 'Retake Photo')),
-              _warningBox(warnings),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: onCameraTap,
+                      icon: const Icon(Icons.camera_alt),
+                      label: const Text('Take'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: onGalleryTap,
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('Choose'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -169,9 +188,9 @@ class _PhotoPageState extends State<PhotoPage> {
               const SizedBox(height: 16),
               if (_metadataIsPartialOrMissing) _advisoryBanner('You did not provide all optional data, so the app must estimate more. Accuracy may be lower.'),
               if (sideImage == null) _advisoryBanner('Your side photo is optional, but the estimate is usually better when you provide one.'),
-              _imageBox('Front Body Picture', frontImage, _pickFrontImage, frontWarnings),
+              _imageBox('Front Body Picture', frontImage, () => _pickFrontImage(ImageSource.camera), () => _pickFrontImage(ImageSource.gallery), frontWarnings),
               const SizedBox(height: 20),
-              _imageBox('Side Body Picture (optional)', sideImage, _pickSideImage, sideWarnings),
+              _imageBox('Side Body Picture (optional)', sideImage, () => _pickSideImage(ImageSource.camera), () => _pickSideImage(ImageSource.gallery), sideWarnings),
               const SizedBox(height: 30),
               SizedBox(
                 width: 280,
