@@ -15,7 +15,7 @@ class InferenceApi {
   const InferenceApi({
     this.endpoint = const String.fromEnvironment(
       'BF_API_URL',
-      defaultValue: 'http://localhost:8000/predict',
+      defaultValue: 'http://10.0.2.2:8000/predict',
     ),
     this.preferLocalTflite = const bool.fromEnvironment(
       'BF_USE_TFLITE',
