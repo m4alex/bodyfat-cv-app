@@ -65,6 +65,13 @@ uvicorn main:app --reload
 
 ---
 
+## Demo
+
+[![Watch the demo](screenshots/demo-thumbnail.png)](https://youtu.be/C_K3-EdfhUM)
+
+**Demo:** A short walkthrough of the app for recruiters. Add the thumbnail image at `screenshots/demo-thumbnail.png` (or replace the path with an external image URL).
+
+
 ## Team
 
 | Name | Role |
