@@ -12,13 +12,14 @@ You take a front-facing and side-facing photo, enter your height and weight, and
 
 ---
 
-## Screenshots
+## Demo
 
-| Onboarding | Metadata Input | Results |
-|:---:|:---:|:---:|
-| ![onboarding](screenshots/onboarding.png) | ![metadata](screenshots/metadata.png) | ![results](screenshots/results.png) |
+[![Watch the demo](docs/demo-thumbnail.png)](https://youtu.be/C_K3-EdfhUM)
 
----
+**Demo:** A short walkthrough of the app for recruiters. The thumbnail is stored at `docs/demo-thumbnail.png`.
+
+
+
 
 ## Tech Stack
 
@@ -65,18 +66,10 @@ uvicorn main:app --reload
 
 ---
 
-## Demo
-
-[![Watch the demo](docs/demo-thumbnail.png)](https://youtu.be/C_K3-EdfhUM)
-
-**Demo:** A short walkthrough of the app for recruiters. The thumbnail is stored at `docs/demo-thumbnail.png`.
 
 
 ## Team
 
 | Name | Role |
-|---|---|
 | **Alexander Manrique Jr.** | Flutter frontend, photo validation pipeline, UI/UX, unit conversion |
-| _(Teammate 2)_ | _(role)_ |
-| _(Teammate 3)_ | _(role)_ |
-| _(Teammate 4)_ | _(role)_ |
+
