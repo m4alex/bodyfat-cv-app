@@ -16,7 +16,7 @@ You take a front-facing and side-facing photo, enter your height and weight, and
 
 [![Watch the demo](docs/demo-thumbnail.png)](https://youtu.be/C_K3-EdfhUM)
 
-**Demo:** A short walkthrough of the app for recruiters. The thumbnail is stored at `docs/demo-thumbnail.png`.
+**Demo:** A short walkthrough of the app for recruiters.
 
 
 
